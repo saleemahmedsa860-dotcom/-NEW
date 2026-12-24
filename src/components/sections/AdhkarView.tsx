@@ -36,14 +36,20 @@ import { motion, useReducedMotion } from 'motion/react';
 import { useApp } from '../../context/AppContext';
 import { OFFICIAL_APP_URL } from '../../lib/appConfig';
 import {
+  HAPTIC_INTENSITY_OPTIONS,
   createManagedAudio,
   destroyAudioElement,
-  getHapticDiagnosticHint,
+  getHapticSupportStatus,
+  loadHapticIntensity,
   playSoftTasbihTone,
   registerAudioChannel,
+  resolveHapticSupportStatus,
+  saveHapticIntensity,
   stopAllAudioExcept,
   triggerHapticFeedback,
   unlockAudioEngine,
+  type HapticIntensity,
+  type HapticSupportStatus,
 } from '../../lib/audioManager';
 import { useHardwareBackLayer } from '../../lib/backNavigation';
 import { toArabicDigits } from '../../lib/prayerEngine';
@@ -174,6 +180,34 @@ function normalizeArabicSearch(text: string): string {
     .trim();
 }
 
+const ADHKAR_COUNTS_KEY = 'sakina_adhkar_counts_v1';
+const ADHKAR_AUTO_ADVANCE_KEY = 'sakina_adhkar_auto_advance_v1';
+
+function loadAdhkarCounts(): Record<string, number> {
+  try {
+    const raw = localStorage.getItem(ADHKAR_COUNTS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== 'object') return {};
+    const clean: Record<string, number> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      const n = Number(v);
+      if (Number.isFinite(n) && n >= 0) clean[k] = Math.floor(n);
+    }
+    return clean;
+  } catch {
+    return {};
+  }
+}
+
+function loadAdhkarAutoAdvance(): boolean {
+  try {
+    return localStorage.getItem(ADHKAR_AUTO_ADVANCE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
 export const AdhkarView: React.FC = () => {
   const {
     profile,
@@ -192,7 +226,14 @@ export const AdhkarView: React.FC = () => {
   const [hubQuery, setHubQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<DhikrItem['category'] | null>(null);
   const [focusedIndex, setFocusedIndex] = useState<number>(0);
-  const [counts, setCounts] = useState<Record<string, number>>({});
+  const [counts, setCounts] = useState<Record<string, number>>(() => loadAdhkarCounts());
+  const [autoAdvance, setAutoAdvance] = useState<boolean>(() => loadAdhkarAutoAdvance());
+  const [hapticIntensity, setHapticIntensity] = useState<HapticIntensity>(() =>
+    loadHapticIntensity(profile.vibrateEnabled !== false)
+  );
+  const [hapticSupport, setHapticSupport] = useState<HapticSupportStatus>(() =>
+    getHapticSupportStatus()
+  );
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const audioSeqRef = useRef(0);
   const [playingId, setPlayingId] = useState<string | null>(null);
@@ -207,6 +248,53 @@ export const AdhkarView: React.FC = () => {
   const deckRef = useRef<HTMLDivElement | null>(null);
   const completionRef = useRef<HTMLDivElement | null>(null);
   const advanceTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(ADHKAR_COUNTS_KEY, JSON.stringify(counts));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [counts]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(ADHKAR_AUTO_ADVANCE_KEY, String(autoAdvance));
+    } catch {
+      // ignore storage errors
+    }
+  }, [autoAdvance]);
+
+  useEffect(() => {
+    let active = true;
+    void resolveHapticSupportStatus().then((status) => {
+      if (active) setHapticSupport(status);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleSelectHapticIntensity = (level: HapticIntensity) => {
+    if (!hapticSupport.supported && level !== 'off') {
+      setReminderFeedback(hapticSupport.message);
+      return;
+    }
+    setHapticIntensity(level);
+    saveHapticIntensity(level);
+    const enabled = level !== 'off';
+    updateProfile({ vibrateEnabled: enabled });
+    if (enabled) {
+      const ok = triggerHapticFeedback(
+        level === 'strong' ? [65, 45, 90] : 42,
+        true,
+        level
+      );
+      setReminderFeedback(ok ? 'تم تحديث شدة الاهتزاز ✓' : getHapticSupportStatus().message);
+    } else {
+      setReminderFeedback('تم إيقاف الاهتزاز.');
+    }
+  };
 
   const clearAdvanceTimer = () => {
     if (advanceTimerRef.current !== null) {
@@ -495,9 +583,12 @@ export const AdhkarView: React.FC = () => {
     const isLastInCategory =
       isJustCompleted && items.length > 0 && nextCompletedCount === items.length;
 
+    const isHapticsOn =
+      hapticSupport.supported && profile.vibrateEnabled !== false && hapticIntensity !== 'off';
     triggerHapticFeedback(
-      isLastInCategory ? [120, 60, 120, 60, 200] : isJustCompleted ? [110, 60, 170] : 42,
-      profile.vibrateEnabled !== false
+      isLastInCategory ? [110, 55, 110, 55, 175] : isJustCompleted ? [95, 50, 145] : 42,
+      isHapticsOn,
+      hapticIntensity
     );
     unlockAudioEngine();
     if (profile.soundEnabled !== false) {
@@ -507,7 +598,7 @@ export const AdhkarView: React.FC = () => {
     setCounts(updatedCounts);
     setTapPulse((prev) => ({ id: item.id, seq: (prev?.seq ?? 0) + 1 }));
 
-    if (isJustCompleted) {
+    if (isJustCompleted && autoAdvance) {
       clearAdvanceTimer();
       const nextAfterIdx = items.findIndex(
         (candidate, cIdx) => cIdx > index && (updatedCounts[candidate.id] ?? 0) < candidate.count
@@ -532,7 +623,9 @@ export const AdhkarView: React.FC = () => {
     const current = counts[item.id] ?? 0;
     if (current <= 0) return;
     clearAdvanceTimer();
-    triggerHapticFeedback(20, profile.vibrateEnabled !== false);
+    const isHapticsOn =
+      hapticSupport.supported && profile.vibrateEnabled !== false && hapticIntensity !== 'off';
+    triggerHapticFeedback(22, isHapticsOn, hapticIntensity);
     setCounts((prev) => ({ ...prev, [item.id]: Math.max(0, (prev[item.id] ?? 0) - 1) }));
   };
 
@@ -571,6 +664,166 @@ export const AdhkarView: React.FC = () => {
   };
 
   const fontSizeClass = 'text-xl sm:text-2xl leading-[2.25]';
+
+  const remindersSheet = (
+    <BottomSheet
+      open={showReminders}
+      onClose={() => setShowReminders(false)}
+      title="تذكير الأذكار والاهتزاز"
+      subtitle="يعمل التذكير داخل التطبيق وفي الخلفية حسب التوقيت المحدد"
+      backLayerId="adhkar-reminders"
+    >
+      <div className="p-4 sm:p-5 space-y-4">
+        <div className="rounded-2xl border border-stone-200 dark:border-emerald-900/50 bg-stone-50/80 dark:bg-[#07110E] p-3.5 space-y-2.5">
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="inline-flex items-center gap-1.5 font-bold text-emerald-950 dark:text-amber-200">
+              <Smartphone className="w-4 h-4 text-emerald-700 dark:text-amber-300 shrink-0" />
+              <span>شدة الاهتزاز عند كل ذكر</span>
+            </span>
+            <span
+              className={`text-[11px] font-medium ${
+                hapticSupport.supported
+                  ? 'text-emerald-700 dark:text-emerald-300'
+                  : 'text-amber-700 dark:text-amber-300'
+              }`}
+            >
+              {hapticSupport.supported
+                ? hapticSupport.source === 'android'
+                  ? 'اهتزاز Android'
+                  : hapticSupport.source === 'ios'
+                    ? 'حس لمسي iOS'
+                    : 'مدعوم بالمتصفح'
+                : 'غير مدعوم'}
+            </span>
+          </div>
+
+          {hapticSupport.supported ? (
+            <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-stone-200/70 dark:bg-[#0B1914]">
+              {HAPTIC_INTENSITY_OPTIONS.map((opt) => {
+                const selected = hapticIntensity === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => handleSelectHapticIntensity(opt.id)}
+                    className={`min-h-[42px] rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                      selected
+                        ? opt.id === 'off'
+                          ? 'bg-stone-700 text-white dark:bg-stone-600'
+                          : 'bg-emerald-800 text-white dark:bg-amber-400 dark:text-emerald-950 shadow-xs'
+                        : 'text-stone-700 dark:text-stone-300'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <p className="text-xs leading-relaxed text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-800/40 rounded-xl px-3 py-2">
+              {hapticSupport.message}
+            </p>
+          )}
+        </div>
+
+        <div className="rounded-2xl border border-stone-200 dark:border-emerald-900/50 bg-stone-50/80 dark:bg-[#07110E] p-3.5 flex items-center justify-between gap-3">
+          <div>
+            <p className="text-xs sm:text-sm font-bold text-stone-900 dark:text-stone-100">
+              الانتقال التلقائي للذكر التالي
+            </p>
+            <p className="text-[11px] text-stone-500 dark:text-stone-400 mt-0.5">
+              عند إتمام عدّ الذكر الحالي ينتقل تلقائياً للذي يليه
+            </p>
+          </div>
+          <input
+            type="checkbox"
+            aria-label="الانتقال التلقائي للذكر التالي"
+            checked={autoAdvance}
+            onChange={(e) => setAutoAdvance(e.target.checked)}
+            className="w-5 h-5 accent-emerald-700 cursor-pointer shrink-0"
+          />
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="rounded-2xl border border-stone-200 dark:border-emerald-900/50 bg-stone-50/80 dark:bg-[#07110E] p-3.5 flex items-center justify-between gap-3">
+            <div className="space-y-1">
+              <p className="text-xs sm:text-sm font-bold text-stone-900 dark:text-stone-100">
+                أذكار الصباح
+              </p>
+              <input
+                type="time"
+                aria-label="وقت تذكير أذكار الصباح"
+                value={profile.morningAdhkarTime ?? '06:30'}
+                onChange={(e) => updateProfile({ morningAdhkarTime: e.target.value })}
+                className="min-h-[38px] text-xs bg-white dark:bg-[#0B1914] border border-stone-200 dark:border-emerald-800 rounded-lg px-2.5 py-1"
+              />
+            </div>
+            <input
+              type="checkbox"
+              aria-label="تفعيل تذكير أذكار الصباح"
+              checked={Boolean(profile.morningAdhkarEnabled)}
+              onChange={(e) => updateProfile({ morningAdhkarEnabled: e.target.checked })}
+              className="w-5 h-5 accent-emerald-700 cursor-pointer"
+            />
+          </div>
+
+          <div className="rounded-2xl border border-stone-200 dark:border-emerald-900/50 bg-stone-50/80 dark:bg-[#07110E] p-3.5 flex items-center justify-between gap-3">
+            <div className="space-y-1">
+              <p className="text-xs sm:text-sm font-bold text-stone-900 dark:text-stone-100">
+                أذكار المساء
+              </p>
+              <input
+                type="time"
+                aria-label="وقت تذكير أذكار المساء"
+                value={profile.eveningAdhkarTime ?? '17:00'}
+                onChange={(e) => updateProfile({ eveningAdhkarTime: e.target.value })}
+                className="min-h-[38px] text-xs bg-white dark:bg-[#0B1914] border border-stone-200 dark:border-emerald-800 rounded-lg px-2.5 py-1"
+              />
+            </div>
+            <input
+              type="checkbox"
+              aria-label="تفعيل تذكير أذكار المساء"
+              checked={Boolean(profile.eveningAdhkarEnabled)}
+              onChange={(e) => updateProfile({ eveningAdhkarEnabled: e.target.checked })}
+              className="w-5 h-5 accent-emerald-700 cursor-pointer"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={async () => {
+              setReminderFeedback('');
+              await testAdhkarReminder('morning');
+              setReminderFeedback('تم إرسال تذكير أذكار الصباح الآن مع الصوت والاهتزاز.');
+            }}
+            className="btn-primary min-h-[44px] px-4 text-xs"
+          >
+            <BellRing className="w-4 h-4 shrink-0" />
+            <span>تجربة التذكير</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setShowReminders(false);
+              setActiveSection('settings');
+            }}
+            className="btn-secondary min-h-[44px] px-4 text-xs"
+          >
+            <span>إعدادات إشعارات الخلفية</span>
+          </button>
+        </div>
+
+        {reminderFeedback && (
+          <p className="text-xs font-medium text-emerald-800 dark:text-amber-300 leading-relaxed">
+            {reminderFeedback}
+          </p>
+        )}
+      </div>
+    </BottomSheet>
+  );
 
   // =====================================================================
   // STEP 1: Clean Categories Hub with Smart Card, Search & Favorites Tab
@@ -928,119 +1181,7 @@ export const AdhkarView: React.FC = () => {
         )}
 
         {/* Swipeable Reminders & Haptics Bottom Sheet */}
-        <BottomSheet
-          open={showReminders}
-          onClose={() => setShowReminders(false)}
-          title="تذكير الأذكار والاهتزاز"
-          subtitle="يعمل التذكير داخل التطبيق وفي الخلفية حسب التوقيت المحدد"
-          backLayerId="adhkar-reminders"
-        >
-          <div className="p-4 sm:p-5 space-y-4">
-            <button
-              type="button"
-              onClick={() => {
-                const next = !(profile.vibrateEnabled !== false);
-                updateProfile({ vibrateEnabled: next });
-                if (next) {
-                  const ok = triggerHapticFeedback([90, 50, 130], true);
-                  const hint = getHapticDiagnosticHint();
-                  setReminderFeedback(
-                    hint ?? (ok ? 'تم تفعيل الاهتزاز عند التسبيح ✓' : 'تم تفعيل الاهتزاز في التطبيق.')
-                  );
-                } else {
-                  setReminderFeedback('تم إيقاف الاهتزاز.');
-                }
-              }}
-              className={`${
-                profile.vibrateEnabled !== false ? 'btn-primary' : 'btn-secondary'
-              } w-full min-h-[44px] px-4 text-xs sm:text-sm justify-between`}
-            >
-              <span className="flex items-center gap-2">
-                <Smartphone className="w-4 h-4 shrink-0" />
-                <span>الاهتزاز الخفيف عند كل ذِكر</span>
-              </span>
-              <span>{profile.vibrateEnabled !== false ? 'مفعّل' : 'متوقف'}</span>
-            </button>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="rounded-2xl border border-stone-200 dark:border-emerald-900/50 bg-stone-50/80 dark:bg-[#07110E] p-3.5 flex items-center justify-between gap-3">
-                <div className="space-y-1">
-                  <p className="text-xs sm:text-sm font-bold text-stone-900 dark:text-stone-100">
-                    أذكار الصباح
-                  </p>
-                  <input
-                    type="time"
-                    aria-label="وقت تذكير أذكار الصباح"
-                    value={profile.morningAdhkarTime ?? '06:30'}
-                    onChange={(e) => updateProfile({ morningAdhkarTime: e.target.value })}
-                    className="min-h-[38px] text-xs bg-white dark:bg-[#0B1914] border border-stone-200 dark:border-emerald-800 rounded-lg px-2.5 py-1"
-                  />
-                </div>
-                <input
-                  type="checkbox"
-                  aria-label="تفعيل تذكير أذكار الصباح"
-                  checked={Boolean(profile.morningAdhkarEnabled)}
-                  onChange={(e) => updateProfile({ morningAdhkarEnabled: e.target.checked })}
-                  className="w-5 h-5 accent-emerald-700 cursor-pointer"
-                />
-              </div>
-
-              <div className="rounded-2xl border border-stone-200 dark:border-emerald-900/50 bg-stone-50/80 dark:bg-[#07110E] p-3.5 flex items-center justify-between gap-3">
-                <div className="space-y-1">
-                  <p className="text-xs sm:text-sm font-bold text-stone-900 dark:text-stone-100">
-                    أذكار المساء
-                  </p>
-                  <input
-                    type="time"
-                    aria-label="وقت تذكير أذكار المساء"
-                    value={profile.eveningAdhkarTime ?? '17:00'}
-                    onChange={(e) => updateProfile({ eveningAdhkarTime: e.target.value })}
-                    className="min-h-[38px] text-xs bg-white dark:bg-[#0B1914] border border-stone-200 dark:border-emerald-800 rounded-lg px-2.5 py-1"
-                  />
-                </div>
-                <input
-                  type="checkbox"
-                  aria-label="تفعيل تذكير أذكار المساء"
-                  checked={Boolean(profile.eveningAdhkarEnabled)}
-                  onChange={(e) => updateProfile({ eveningAdhkarEnabled: e.target.checked })}
-                  className="w-5 h-5 accent-emerald-700 cursor-pointer"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={async () => {
-                  setReminderFeedback('');
-                  await testAdhkarReminder('morning');
-                  setReminderFeedback('تم إرسال تذكير أذكار الصباح الآن مع الصوت والاهتزاز.');
-                }}
-                className="btn-primary min-h-[44px] px-4 text-xs"
-              >
-                <BellRing className="w-4 h-4 shrink-0" />
-                <span>تجربة التذكير</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setShowReminders(false);
-                  setActiveSection('settings');
-                }}
-                className="btn-secondary min-h-[44px] px-4 text-xs"
-              >
-                <span>إعدادات إشعارات الخلفية</span>
-              </button>
-            </div>
-
-            {reminderFeedback && (
-              <p className="text-xs font-medium text-emerald-800 dark:text-amber-300 leading-relaxed">
-                {reminderFeedback}
-              </p>
-            )}
-          </div>
-        </BottomSheet>
+        {remindersSheet}
       </div>
     );
   }
@@ -1126,6 +1267,50 @@ export const AdhkarView: React.FC = () => {
 
         {/* Normal Freely Scrollable Reading Body */}
         <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y select-text px-4 sm:px-7 py-3 sm:py-5 space-y-3.5">
+          {isComplete && (
+            <div className="rounded-2xl border border-amber-400/50 bg-emerald-800/95 dark:bg-emerald-950/90 text-white px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+              <div className="inline-flex items-center gap-2 text-xs sm:text-sm font-bold text-[#F5DF96]">
+                <Check className="w-4 h-4 stroke-[2.75] shrink-0" />
+                <span>اكتمل هذا الذكر ({toArabicDigits(item.count)}/{toArabicDigits(item.count)})</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    clearAdvanceTimer();
+                    setCounts((p) => ({ ...p, [item.id]: 0 }));
+                  }}
+                  className="min-h-[38px] px-3 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold text-white cursor-pointer"
+                >
+                  إعادة العد
+                </button>
+                {(() => {
+                  const nextIdx = items.findIndex(
+                    (cand, cIdx) =>
+                      cIdx > safeFocusedIndex && (counts[cand.id] ?? 0) < cand.count
+                  );
+                  const fallbackIdx =
+                    nextIdx >= 0
+                      ? nextIdx
+                      : safeFocusedIndex < items.length - 1
+                        ? safeFocusedIndex + 1
+                        : -1;
+                  if (fallbackIdx < 0) return null;
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => jumpToSlide(fallbackIdx)}
+                      className="min-h-[38px] px-3.5 rounded-xl bg-[#D4AF37] hover:bg-[#E2C258] text-xs font-bold text-[#05291E] inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <span>الذكر التالي</span>
+                      <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+                    </button>
+                  );
+                })()}
+              </div>
+            </div>
+          )}
+
           <p className={`font-quran text-stone-900 dark:text-stone-100 ${fontSizeClass}`}>
             {item.text}
           </p>
@@ -1264,7 +1449,7 @@ export const AdhkarView: React.FC = () => {
           <button
             type="button"
             onClick={exitToGrid}
-            className="btn-secondary min-h-[38px] px-2.5 text-xs shrink-0 whitespace-nowrap rounded-xl"
+            className="btn-secondary min-h-[42px] px-3 text-xs shrink-0 whitespace-nowrap rounded-xl"
           >
             <ArrowRight className="w-3.5 h-3.5 shrink-0" />
             <span>الأقسام</span>
@@ -1274,18 +1459,30 @@ export const AdhkarView: React.FC = () => {
           </h1>
         </div>
 
-        {items.length > 0 && (
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
-            onClick={() => setShowIndexSheet(true)}
-            aria-label="فهرس الأذكار"
-            className="btn-secondary min-h-[38px] px-3 rounded-xl text-xs font-bold text-emerald-900 dark:text-amber-200 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            onClick={() => setShowReminders(true)}
+            aria-label="إعدادات الاهتزاز والانتقال التلقائي"
+            title="الاهتزاز والانتقال"
+            className="btn-secondary min-h-[42px] min-w-[42px] px-2.5 rounded-xl text-emerald-800 dark:text-amber-300 inline-flex items-center justify-center shrink-0"
           >
-            <ListFilter className="w-3.5 h-3.5 text-emerald-700 dark:text-amber-300 shrink-0" />
-            <span>الفهرس</span>
-            <ChevronDown className="w-3.5 h-3.5 text-stone-400 shrink-0" />
+            <Smartphone className="w-4 h-4 shrink-0" />
           </button>
-        )}
+
+          {items.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowIndexSheet(true)}
+              aria-label="فهرس الأذكار"
+              className="btn-secondary min-h-[42px] px-3 rounded-xl text-xs font-bold text-emerald-900 dark:text-amber-200 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            >
+              <ListFilter className="w-3.5 h-3.5 text-emerald-700 dark:text-amber-300 shrink-0" />
+              <span>الفهرس</span>
+              <ChevronDown className="w-3.5 h-3.5 text-stone-400 shrink-0" />
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Card-Only Adhkar Reader */}
@@ -1663,6 +1860,7 @@ export const AdhkarView: React.FC = () => {
         </div>
       </BottomSheet>
 
+      {remindersSheet}
       <ShareCardModal payload={cardPayload} onClose={() => setCardPayload(null)} />
     </div>
   );

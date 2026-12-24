@@ -25,10 +25,16 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useApp } from '../../context/AppContext';
 import { RECITERS } from '../../data/recitersAndAdhans';
 import {
-  getHapticDiagnosticHint,
+  HAPTIC_INTENSITY_OPTIONS,
+  getHapticSupportStatus,
+  loadHapticIntensity,
   playSoftTasbihTone,
+  resolveHapticSupportStatus,
+  saveHapticIntensity,
   triggerHapticFeedback,
   unlockAudioEngine,
+  type HapticIntensity,
+  type HapticSupportStatus,
 } from '../../lib/audioManager';
 import { useHardwareBackLayer } from '../../lib/backNavigation';
 import { getUpcomingTasbihSlots } from '../../lib/notificationScheduler';
@@ -36,7 +42,33 @@ import { formatTimeArabic, getLocalDateKey, toArabicDigits } from '../../lib/pra
 import { BottomSheet } from '../BottomSheet';
 
 const TASBIH_DRAFT_KEY = 'sakina_tasbih_draft_count';
+const TASBIH_COUNTS_MAP_KEY = 'sakina_tasbih_counts_v1';
 const DIAL_TICK_COUNT = 33;
+
+function loadTasbihCountsMap(): Record<string, number> {
+  try {
+    const raw = localStorage.getItem(TASBIH_COUNTS_MAP_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      if (parsed && typeof parsed === 'object') {
+        const clean: Record<string, number> = {};
+        for (const [k, v] of Object.entries(parsed)) {
+          const n = Number(v);
+          if (Number.isFinite(n) && n >= 0) clean[k] = Math.floor(n);
+        }
+        return clean;
+      }
+    }
+    // Migrate legacy single counter into the first preset once
+    const legacy = Number(localStorage.getItem(TASBIH_DRAFT_KEY) || '0');
+    if (Number.isFinite(legacy) && legacy > 0) {
+      return { subhanallah: Math.floor(legacy) };
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return {};
+}
 
 const DHIKR_PRESETS = [
   { key: 'subhanallah', text: 'سُبْحَانَ اللَّهِ' },
@@ -80,17 +112,17 @@ export const TasbihView: React.FC = () => {
 
   const [selectedPreset, setSelectedPreset] = useState(DHIKR_PRESETS[0]);
   const [customDhikr, setCustomDhikr] = useState('');
+  const [selectedCustomKey, setSelectedCustomKey] = useState<string | null>(null);
   const [target, setTarget] = useState<number>(33);
   const [sequenceMode, setSequenceMode] = useState<boolean>(false);
   const [tasbihSurahNumber, setTasbihSurahNumber] = useState<number>(1);
-  const [count, setCount] = useState<number>(() => {
-    try {
-      const saved = Number(localStorage.getItem(TASBIH_DRAFT_KEY) || '0');
-      return Number.isFinite(saved) && saved >= 0 ? Math.floor(saved) : 0;
-    } catch {
-      return 0;
-    }
-  });
+  const [countsByKey, setCountsByKey] = useState<Record<string, number>>(() => loadTasbihCountsMap());
+  const [hapticIntensity, setHapticIntensity] = useState<HapticIntensity>(() =>
+    loadHapticIntensity(profile.vibrateEnabled !== false)
+  );
+  const [hapticSupport, setHapticSupport] = useState<HapticSupportStatus>(() =>
+    getHapticSupportStatus()
+  );
   const [fullscreen, setFullscreen] = useState<boolean>(false);
   const [showSettingsSheet, setShowSettingsSheet] = useState<boolean>(false);
   const [showAddCustomSheet, setShowAddCustomSheet] = useState<boolean>(false);
@@ -110,28 +142,80 @@ export const TasbihView: React.FC = () => {
   const glowTimerRef = useRef<number | null>(null);
   const savedTimerRef = useRef<number | null>(null);
 
+  useEffect(() => {
+    let active = true;
+    void resolveHapticSupportStatus().then((status) => {
+      if (active) setHapticSupport(status);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const customSavedDhikrs = useMemo(
     () => favorites.filter((f) => f.itemType === 'dhikr' && f.refId.startsWith('tasbih_custom_')),
     [favorites]
   );
+
+  const activeKey = sequenceMode
+    ? 'after_prayer_sequence'
+    : customDhikr.trim()
+      ? selectedCustomKey || `custom:${customDhikr.trim().slice(0, 64)}`
+      : selectedPreset.key;
+
+  const count = countsByKey[activeKey] ?? 0;
+
+  const setActiveCount = (updater: number | ((prev: number) => number)) => {
+    setCountsByKey((prevMap) => {
+      const prevVal = prevMap[activeKey] ?? 0;
+      const nextVal = Math.max(
+        0,
+        Math.floor(typeof updater === 'function' ? updater(prevVal) : updater)
+      );
+      if (nextVal === prevVal) return prevMap;
+      return { ...prevMap, [activeKey]: nextVal };
+    });
+  };
+
+  const handleSelectHapticIntensity = (level: HapticIntensity) => {
+    if (!hapticSupport.supported && level !== 'off') {
+      setHapticNotice(hapticSupport.message);
+      return;
+    }
+    setHapticIntensity(level);
+    saveHapticIntensity(level);
+    const enabled = level !== 'off';
+    updateProfile({ vibrateEnabled: enabled });
+    if (enabled) {
+      const ok = triggerHapticFeedback(
+        level === 'strong' ? [65, 45, 90] : 42,
+        true,
+        level
+      );
+      setHapticNotice(ok ? '' : getHapticSupportStatus().message);
+    } else {
+      setHapticNotice('');
+    }
+  };
 
   const handleSaveNewCustomDhikr = async (textToSave: string, targetToSave: number) => {
     const trimmed = textToSave.trim().slice(0, 200);
     if (!trimmed || savingCustomDhikr) return;
     const safeTarget =
       Number.isFinite(targetToSave) && targetToSave >= 0 ? Math.floor(targetToSave) : 33;
+    const newRefId = `tasbih_custom_${Date.now()}`;
     setSavingCustomDhikr(true);
     try {
       await toggleFavorite({
         itemType: 'dhikr',
-        refId: `tasbih_custom_${Date.now()}`,
+        refId: newRefId,
         title: trimmed,
         subtitle: String(safeTarget),
       });
       setSequenceMode(false);
       setCustomDhikr(trimmed);
+      setSelectedCustomKey(newRefId);
       setTarget(safeTarget);
-      setCount(0);
       setNewCustomText('');
       setNewCustomTarget(33);
       setShowAddCustomSheet(false);
@@ -142,11 +226,11 @@ export const TasbihView: React.FC = () => {
 
   useEffect(() => {
     try {
-      localStorage.setItem(TASBIH_DRAFT_KEY, String(count));
+      localStorage.setItem(TASBIH_COUNTS_MAP_KEY, JSON.stringify(countsByKey));
     } catch {
       // ignore storage quota errors
     }
-  }, [count]);
+  }, [countsByKey]);
 
   useEffect(() => {
     return () => {
@@ -209,11 +293,6 @@ export const TasbihView: React.FC = () => {
   const activeText = sequenceMode
     ? sequenceStatus.text
     : customDhikr.trim() || selectedPreset.text;
-  const activeKey = sequenceMode
-    ? 'after_prayer_sequence'
-    : customDhikr.trim()
-      ? 'custom'
-      : selectedPreset.key;
 
   const displayCount = sequenceMode ? sequenceStatus.stepCount : count;
   const effectiveTarget = sequenceMode ? sequenceStatus.stepTarget : target;
@@ -248,12 +327,15 @@ export const TasbihView: React.FC = () => {
       notice = `تقبّل الله! أتممت ${toArabicDigits(next)} تسبيحة`;
     }
 
+    const isHapticsOn =
+      hapticSupport.supported && profile.vibrateEnabled !== false && hapticIntensity !== 'off';
     triggerHapticFeedback(
-      isMilestone ? [110, 60, 170] : 42,
-      profile.vibrateEnabled !== false
+      isMilestone ? [100, 55, 150] : 42,
+      isHapticsOn,
+      hapticIntensity
     );
     unlockAudioEngine();
-    setCount(next);
+    setActiveCount(next);
     setTapSeq((s) => s + 1);
 
     if (profile.soundEnabled !== false) {
@@ -275,14 +357,18 @@ export const TasbihView: React.FC = () => {
 
   const handleDecrement = () => {
     if (count <= 0) return;
-    triggerHapticFeedback(20, profile.vibrateEnabled !== false);
-    setCount((prev) => Math.max(0, prev - 1));
+    const isHapticsOn =
+      hapticSupport.supported && profile.vibrateEnabled !== false && hapticIntensity !== 'off';
+    triggerHapticFeedback(22, isHapticsOn, hapticIntensity);
+    setActiveCount((prev) => Math.max(0, prev - 1));
   };
 
   const handleReset = () => {
     if (count <= 0) return;
-    triggerHapticFeedback(30, profile.vibrateEnabled !== false);
-    setCount(0);
+    const isHapticsOn =
+      hapticSupport.supported && profile.vibrateEnabled !== false && hapticIntensity !== 'off';
+    triggerHapticFeedback(30, isHapticsOn, hapticIntensity);
+    setActiveCount(0);
     setMilestoneNotice('');
     setMilestoneGlow(false);
   };
@@ -295,7 +381,7 @@ export const TasbihView: React.FC = () => {
       count,
       sequenceMode ? 100 : target || count
     );
-    setCount(0);
+    setActiveCount(0);
     setSavedNotice(true);
     if (savedTimerRef.current !== null) window.clearTimeout(savedTimerRef.current);
     savedTimerRef.current = window.setTimeout(() => setSavedNotice(false), 2200);
@@ -334,9 +420,9 @@ export const TasbihView: React.FC = () => {
     return (openCycle === 0 ? 33 : openCycle) / 33;
   }, [count, sequenceMode, sequenceStatus, effectiveTarget]);
 
-  const svgSize = 264;
+  const svgSize = 284;
   const center = svgSize / 2;
-  const radius = 112;
+  const radius = 122;
   const circumference = 2 * Math.PI * radius;
   const dashOffset = circumference * (1 - progress);
   const tipAngle = progress * Math.PI * 2;
@@ -357,8 +443,8 @@ export const TasbihView: React.FC = () => {
     () =>
       Array.from({ length: DIAL_TICK_COUNT }, (_, idx) => {
         const angle = (idx / DIAL_TICK_COUNT) * Math.PI * 2;
-        const innerR = 123;
-        const outerR = idx % 11 === 0 ? 129 : 126.5;
+        const innerR = 133;
+        const outerR = idx % 11 === 0 ? 140 : 137;
         return {
           idx,
           x1: center + innerR * Math.cos(angle),
@@ -405,23 +491,35 @@ export const TasbihView: React.FC = () => {
             <button
               type="button"
               onClick={() => {
-                const next = !(profile.vibrateEnabled !== false);
-                updateProfile({ vibrateEnabled: next });
-                if (next) {
-                  const ok = triggerHapticFeedback([90, 50, 130], true);
-                  setHapticNotice(ok ? '' : getHapticDiagnosticHint());
-                } else {
-                  setHapticNotice('');
+                if (!hapticSupport.supported) {
+                  setHapticNotice(hapticSupport.message);
+                  return;
                 }
+                const nextLevel: HapticIntensity = hapticIntensity === 'off' ? 'medium' : 'off';
+                handleSelectHapticIntensity(nextLevel);
               }}
-              aria-label="الاهتزاز"
-              title="الاهتزاز"
+              aria-label={
+                !hapticSupport.supported
+                  ? 'الاهتزاز غير مدعوم على هذا الجهاز'
+                  : hapticIntensity === 'off'
+                    ? 'تفعيل الاهتزاز'
+                    : 'إيقاف الاهتزاز'
+              }
+              title={
+                !hapticSupport.supported
+                  ? hapticSupport.message
+                  : hapticIntensity === 'off'
+                    ? 'الاهتزاز متوقف'
+                    : 'الاهتزاز مفعّل'
+              }
               className={`w-11 h-11 p-0 rounded-xl flex items-center justify-center transition-colors cursor-pointer ${
-                profile.vibrateEnabled !== false
-                  ? 'btn-primary'
-                  : fullscreen
-                    ? 'bg-white/10 text-emerald-100 border border-white/15 hover:bg-white/15'
-                    : 'btn-secondary'
+                !hapticSupport.supported
+                  ? 'bg-stone-200/70 dark:bg-emerald-950/70 text-stone-400 dark:text-stone-500 border border-stone-300/60 dark:border-emerald-900/60'
+                  : hapticIntensity !== 'off' && profile.vibrateEnabled !== false
+                    ? 'btn-primary'
+                    : fullscreen
+                      ? 'bg-white/10 text-emerald-100 border border-white/15 hover:bg-white/15'
+                      : 'btn-secondary'
               }`}
             >
               <Smartphone className="w-4 h-4" />
@@ -500,9 +598,9 @@ export const TasbihView: React.FC = () => {
             onClick={() => {
               setSequenceMode(true);
               setCustomDhikr('');
-              setCount(0);
+              setSelectedCustomKey(null);
             }}
-            className={`min-h-[44px] px-3.5 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 snap-start transition-colors cursor-pointer ${
+            className={`min-h-[44px] px-3.5 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 snap-start flex items-center gap-1.5 transition-colors cursor-pointer ${
               sequenceMode
                 ? 'bg-gradient-to-b from-[#EBD082] to-[#C89E3B] text-[#05291E] shadow-xs'
                 : fullscreen
@@ -510,13 +608,20 @@ export const TasbihView: React.FC = () => {
                   : 'surface-card text-emerald-900 dark:text-amber-200 hover:border-emerald-700/50'
             }`}
           >
-            تسبيح ٣٣+٣٣+٣٤
+            <span>تسبيح ٣٣+٣٣+٣٤</span>
+            {(countsByKey['after_prayer_sequence'] ?? 0) > 0 && (
+              <span className="text-[11px] font-bold tabular-nums opacity-80">
+                · {toArabicDigits(countsByKey['after_prayer_sequence'])}
+              </span>
+            )}
           </button>
 
           {customSavedDhikrs.map((fav) => {
             const parsedTarget = Number(fav.subtitle);
             const hasTarget = Number.isFinite(parsedTarget) && parsedTarget >= 0;
-            const active = !sequenceMode && customDhikr.trim() === fav.title;
+            const favCount = countsByKey[fav.refId] ?? 0;
+            const active =
+              !sequenceMode && (selectedCustomKey === fav.refId || customDhikr.trim() === fav.title);
             return (
               <div
                 key={fav.refId}
@@ -533,15 +638,19 @@ export const TasbihView: React.FC = () => {
                   onClick={() => {
                     setSequenceMode(false);
                     setCustomDhikr(fav.title);
+                    setSelectedCustomKey(fav.refId);
                     if (hasTarget) {
                       setTarget(parsedTarget);
                     }
-                    setCount(0);
                   }}
                   className="min-h-[44px] pr-3.5 pl-2 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
                 >
                   <span className="max-w-[160px] truncate">{fav.title}</span>
-                  {hasTarget && parsedTarget > 0 && (
+                  {favCount > 0 ? (
+                    <span className="text-[11px] font-bold tabular-nums opacity-90">
+                      · {toArabicDigits(favCount)}
+                    </span>
+                  ) : hasTarget && parsedTarget > 0 ? (
                     <span
                       className={`text-[11px] tabular-nums opacity-80 ${
                         active ? '' : 'text-emerald-700 dark:text-amber-300'
@@ -549,7 +658,7 @@ export const TasbihView: React.FC = () => {
                     >
                       ({toArabicDigits(parsedTarget)})
                     </span>
-                  )}
+                  ) : null}
                 </button>
                 <button
                   type="button"
@@ -578,6 +687,7 @@ export const TasbihView: React.FC = () => {
           {DHIKR_PRESETS.map((preset) => {
             const active =
               !sequenceMode && !customDhikr.trim() && selectedPreset.key === preset.key;
+            const presetCount = countsByKey[preset.key] ?? 0;
             return (
               <button
                 key={preset.key}
@@ -586,8 +696,9 @@ export const TasbihView: React.FC = () => {
                   setSequenceMode(false);
                   setSelectedPreset(preset);
                   setCustomDhikr('');
+                  setSelectedCustomKey(null);
                 }}
-                className={`min-h-[44px] px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 snap-start transition-colors cursor-pointer ${
+                className={`min-h-[44px] px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 snap-start flex items-center gap-1.5 transition-colors cursor-pointer ${
                   active
                     ? 'bg-gradient-to-b from-[#09644C] to-[#054131] text-white dark:from-[#EBD082] dark:to-[#C89E3B] dark:text-[#05291E] shadow-xs'
                     : fullscreen
@@ -595,7 +706,16 @@ export const TasbihView: React.FC = () => {
                       : 'surface-card text-stone-700 dark:text-stone-200 hover:border-emerald-700/50'
                 }`}
               >
-                {preset.text}
+                <span>{preset.text}</span>
+                {presetCount > 0 && (
+                  <span
+                    className={`text-[11px] font-bold tabular-nums ${
+                      active ? 'opacity-90' : 'text-emerald-700 dark:text-amber-300'
+                    }`}
+                  >
+                    · {toArabicDigits(presetCount)}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -729,7 +849,7 @@ export const TasbihView: React.FC = () => {
               whileTap={shouldReduceMotion ? undefined : { scale: 0.945 }}
               transition={{ duration: 0.12, ease: [0.16, 1, 0.3, 1] }}
               aria-label={`تسبيح ${activeText}: ${displayCount}`}
-              className="relative w-[240px] h-[240px] sm:w-[272px] sm:h-[272px] rounded-full flex items-center justify-center select-none focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#D4AF37]/70 cursor-pointer"
+              className="relative w-[262px] h-[262px] sm:w-[296px] sm:h-[296px] rounded-full flex items-center justify-center select-none focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#D4AF37]/70 cursor-pointer"
             >
               {/* Outward Golden Ripple on Tap */}
               {tapSeq > 0 && !shouldReduceMotion && (
@@ -859,12 +979,12 @@ export const TasbihView: React.FC = () => {
                   initial={shouldReduceMotion || tapSeq === 0 ? false : { scale: 1.08 }}
                   animate={{ scale: 1 }}
                   transition={{ duration: 0.15, ease: [0.16, 1, 0.3, 1] }}
-                  className="relative z-10 text-5xl sm:text-6xl font-bold text-white tabular-nums tracking-tight leading-none"
+                  className="relative z-10 text-6xl sm:text-7xl font-bold text-white tabular-nums tracking-tight leading-none"
                 >
                   {toArabicDigits(displayCount)}
                 </motion.span>
 
-                <span className="relative z-10 mt-2.5 text-xs font-medium text-[#F3D98B] tabular-nums px-4 text-center">
+                <span className="relative z-10 mt-2.5 text-xs sm:text-sm font-semibold text-[#F3D98B] tabular-nums px-4 text-center">
                   {sequenceMode
                     ? `${toArabicDigits(sequenceStatus.stepCount)} من ${toArabicDigits(sequenceStatus.stepTarget)} · المرحلة ${toArabicDigits(sequenceStatus.stepIdx + 1)}/٣`
                     : effectiveTarget > 0
@@ -976,6 +1096,64 @@ export const TasbihView: React.FC = () => {
               <RotateCcw className="w-4 h-4" />
             </button>
           </div>
+
+          {/* Real Haptic Intensity Selector & Honest Support Status */}
+          {!fullscreen && (
+            <div className="w-full max-w-sm pt-2 border-t border-stone-200/70 dark:border-emerald-900/50 space-y-2">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="inline-flex items-center gap-1.5 font-bold text-emerald-950 dark:text-amber-200">
+                  <Smartphone className="w-3.5 h-3.5 text-emerald-700 dark:text-amber-300 shrink-0" />
+                  <span>شدة الاهتزاز</span>
+                </span>
+                <span
+                  className={`text-[11px] font-medium ${
+                    hapticSupport.supported
+                      ? 'text-emerald-700 dark:text-emerald-300'
+                      : 'text-amber-700 dark:text-amber-300'
+                  }`}
+                >
+                  {hapticSupport.supported
+                    ? hapticSupport.source === 'android'
+                      ? 'اهتزاز Android'
+                      : hapticSupport.source === 'ios'
+                        ? 'حس لمسي iOS'
+                        : 'مدعوم بالمتصفح'
+                    : 'غير مدعوم على هذا الجهاز'}
+                </span>
+              </div>
+
+              {hapticSupport.supported ? (
+                <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-stone-100 dark:bg-[#07110E]">
+                  {HAPTIC_INTENSITY_OPTIONS.map((opt) => {
+                    const selected = hapticIntensity === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleSelectHapticIntensity(opt.id);
+                        }}
+                        className={`min-h-[40px] rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                          selected
+                            ? opt.id === 'off'
+                              ? 'bg-stone-700 text-white dark:bg-stone-600'
+                              : 'bg-emerald-800 text-white dark:bg-amber-400 dark:text-emerald-950 shadow-xs'
+                            : 'text-stone-600 dark:text-stone-300 hover:text-emerald-950 dark:hover:text-amber-200'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="text-[11px] leading-relaxed text-amber-800 dark:text-amber-200/90 bg-amber-50/90 dark:bg-amber-950/35 border border-amber-200/80 dark:border-amber-800/40 rounded-xl px-3 py-2 text-center">
+                  {hapticSupport.message}
+                </p>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Unified Secondary Panel: Stats & Reminders Tabs */}
@@ -1198,6 +1376,7 @@ export const TasbihView: React.FC = () => {
               value={customDhikr}
               onChange={(e) => {
                 setSequenceMode(false);
+                setSelectedCustomKey(null);
                 setCustomDhikr(e.target.value);
               }}
               placeholder="اكتب أي ذكر أو استغفار تريده..."
@@ -1233,7 +1412,7 @@ export const TasbihView: React.FC = () => {
               onClick={() => {
                 setSequenceMode(true);
                 setCustomDhikr('');
-                setCount(0);
+                setSelectedCustomKey(null);
                 setShowSettingsSheet(false);
               }}
               className={`w-full min-h-[44px] rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer ${
@@ -1405,8 +1584,8 @@ export const TasbihView: React.FC = () => {
                         onClick={() => {
                           setSequenceMode(false);
                           setCustomDhikr(fav.title);
+                          setSelectedCustomKey(fav.refId);
                           if (hasTarget) setTarget(parsedTarget);
-                          setCount(0);
                           setShowAddCustomSheet(false);
                         }}
                         className="flex-1 min-h-[40px] text-right cursor-pointer"

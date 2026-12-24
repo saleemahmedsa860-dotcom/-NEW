@@ -65421,6 +65421,1154 @@ function getAyahRecitationUrls(reciter, surahNumber, ayahNumberInSurah, globalAy
 	if (reciter.alquranCloudAyahEdition) urls.push(formatAyahAudioUrl(reciter.alquranCloudAyahEdition, globalAyahNumber));
 	return urls;
 }
+// node_modules/@capacitor/core/dist/index.js
+/*! Capacitor: https://capacitorjs.com/ - MIT License */
+var ExceptionCode;
+(function(ExceptionCode) {
+	/**
+	* API is not implemented.
+	*
+	* This usually means the API can't be used because it is not implemented for
+	* the current platform.
+	*/
+	ExceptionCode["Unimplemented"] = "UNIMPLEMENTED";
+	/**
+	* API is not available.
+	*
+	* This means the API can't be used right now because:
+	*   - it is currently missing a prerequisite, such as network connectivity
+	*   - it requires a particular platform or browser version
+	*/
+	ExceptionCode["Unavailable"] = "UNAVAILABLE";
+})(ExceptionCode || (ExceptionCode = {}));
+var CapacitorException = class extends Error {
+	constructor(message, code, data) {
+		super(message);
+		this.message = message;
+		this.code = code;
+		this.data = data;
+	}
+};
+var getPlatformId = (win) => {
+	var _a, _b;
+	if (win === null || win === void 0 ? void 0 : win.androidBridge) return "android";
+	else if ((_b = (_a = win === null || win === void 0 ? void 0 : win.webkit) === null || _a === void 0 ? void 0 : _a.messageHandlers) === null || _b === void 0 ? void 0 : _b.bridge) return "ios";
+	else return "web";
+};
+var createCapacitor = (win) => {
+	const capCustomPlatform = win.CapacitorCustomPlatform || null;
+	const cap = win.Capacitor || {};
+	const Plugins = cap.Plugins = cap.Plugins || {};
+	const getPlatform = () => {
+		return capCustomPlatform !== null ? capCustomPlatform.name : getPlatformId(win);
+	};
+	const isNativePlatform = () => getPlatform() !== "web";
+	const isPluginAvailable = (pluginName) => {
+		const plugin = registeredPlugins.get(pluginName);
+		if (plugin === null || plugin === void 0 ? void 0 : plugin.platforms.has(getPlatform())) return true;
+		if (getPluginHeader(pluginName)) return true;
+		return false;
+	};
+	const getPluginHeader = (pluginName) => {
+		var _a;
+		return (_a = cap.PluginHeaders) === null || _a === void 0 ? void 0 : _a.find((h) => h.name === pluginName);
+	};
+	const handleError = (err) => win.console.error(err);
+	const registeredPlugins = /* @__PURE__ */ new Map();
+	const registerPlugin = (pluginName, jsImplementations = {}) => {
+		const registeredPlugin = registeredPlugins.get(pluginName);
+		if (registeredPlugin) {
+			console.warn(`Capacitor plugin "${pluginName}" already registered. Cannot register plugins twice.`);
+			return registeredPlugin.proxy;
+		}
+		const platform = getPlatform();
+		const pluginHeader = getPluginHeader(pluginName);
+		let jsImplementation;
+		const loadPluginImplementation = async () => {
+			if (!jsImplementation && platform in jsImplementations) jsImplementation = typeof jsImplementations[platform] === "function" ? jsImplementation = await jsImplementations[platform]() : jsImplementation = jsImplementations[platform];
+			else if (capCustomPlatform !== null && !jsImplementation && "web" in jsImplementations) jsImplementation = typeof jsImplementations["web"] === "function" ? jsImplementation = await jsImplementations["web"]() : jsImplementation = jsImplementations["web"];
+			return jsImplementation;
+		};
+		const createPluginMethod = (impl, prop) => {
+			var _a, _b;
+			if (pluginHeader) {
+				const methodHeader = pluginHeader === null || pluginHeader === void 0 ? void 0 : pluginHeader.methods.find((m) => prop === m.name);
+				if (methodHeader) {
+					if (methodHeader.rtype === "promise") return (options) => cap.nativePromise(pluginName, prop.toString(), options);
+					else return (options, callback) => cap.nativeCallback(pluginName, prop.toString(), options, callback);
+				} else if (impl) return (_a = impl[prop]) === null || _a === void 0 ? void 0 : _a.bind(impl);
+			} else if (impl) return (_b = impl[prop]) === null || _b === void 0 ? void 0 : _b.bind(impl);
+			else throw new CapacitorException(`"${pluginName}" plugin is not implemented on ${platform}`, ExceptionCode.Unimplemented);
+		};
+		const createPluginMethodWrapper = (prop) => {
+			let remove;
+			const wrapper = (...args) => {
+				const p = loadPluginImplementation().then((impl) => {
+					const fn = createPluginMethod(impl, prop);
+					if (fn) {
+						const p = fn(...args);
+						remove = p === null || p === void 0 ? void 0 : p.remove;
+						return p;
+					} else throw new CapacitorException(`"${pluginName}.${prop}()" is not implemented on ${platform}`, ExceptionCode.Unimplemented);
+				});
+				if (prop === "addListener") p.remove = async () => remove();
+				return p;
+			};
+			wrapper.toString = () => `${prop.toString()}() { [capacitor code] }`;
+			Object.defineProperty(wrapper, "name", {
+				value: prop,
+				writable: false,
+				configurable: false
+			});
+			return wrapper;
+		};
+		const addListener = createPluginMethodWrapper("addListener");
+		const removeListener = createPluginMethodWrapper("removeListener");
+		const addListenerNative = (eventName, callback) => {
+			const call = addListener({ eventName }, callback).then((callbackId) => callbackId);
+			const remove = async () => {
+				const callbackId = await call;
+				await removeListener({
+					eventName,
+					callbackId
+				});
+			};
+			const p = new Promise((resolve) => call.then(() => resolve({ remove })));
+			p.remove = async () => {
+				console.warn(`Using addListener() without 'await' is deprecated.`);
+				await remove();
+			};
+			return p;
+		};
+		const proxy = new Proxy({}, { get(_, prop) {
+			switch (prop) {
+				case "$$typeof": return;
+				case "toJSON": return () => ({});
+				case "addListener": return pluginHeader ? addListenerNative : addListener;
+				case "removeListener": return removeListener;
+				default: return createPluginMethodWrapper(prop);
+			}
+		} });
+		Plugins[pluginName] = proxy;
+		registeredPlugins.set(pluginName, {
+			name: pluginName,
+			proxy,
+			platforms: /* @__PURE__ */ new Set([...Object.keys(jsImplementations), ...pluginHeader ? [platform] : []])
+		});
+		return proxy;
+	};
+	if (!cap.convertFileSrc) cap.convertFileSrc = (filePath) => filePath;
+	cap.getPlatform = getPlatform;
+	cap.handleError = handleError;
+	cap.isNativePlatform = isNativePlatform;
+	cap.isPluginAvailable = isPluginAvailable;
+	cap.registerPlugin = registerPlugin;
+	cap.Exception = CapacitorException;
+	cap.DEBUG = !!cap.DEBUG;
+	cap.isLoggingEnabled = !!cap.isLoggingEnabled;
+	return cap;
+};
+var initCapacitorGlobal = (win) => win.Capacitor = createCapacitor(win);
+var Capacitor = /*#__PURE__*/ initCapacitorGlobal(typeof globalThis !== "undefined" ? globalThis : typeof self !== "undefined" ? self : typeof window !== "undefined" ? window : typeof global !== "undefined" ? global : {});
+var registerPlugin = Capacitor.registerPlugin;
+/**
+* Base class web plugins should extend.
+*/
+var WebPlugin = class {
+	constructor() {
+		this.listeners = {};
+		this.retainedEventArguments = {};
+		this.windowListeners = {};
+	}
+	addListener(eventName, listenerFunc) {
+		let firstListener = false;
+		if (!this.listeners[eventName]) {
+			this.listeners[eventName] = [];
+			firstListener = true;
+		}
+		this.listeners[eventName].push(listenerFunc);
+		const windowListener = this.windowListeners[eventName];
+		if (windowListener && !windowListener.registered) this.addWindowListener(windowListener);
+		if (firstListener) this.sendRetainedArgumentsForEvent(eventName);
+		const remove = async () => this.removeListener(eventName, listenerFunc);
+		return Promise.resolve({ remove });
+	}
+	async removeAllListeners() {
+		this.listeners = {};
+		for (const listener in this.windowListeners) this.removeWindowListener(this.windowListeners[listener]);
+		this.windowListeners = {};
+	}
+	notifyListeners(eventName, data, retainUntilConsumed) {
+		const listeners = this.listeners[eventName];
+		if (!listeners) {
+			if (retainUntilConsumed) {
+				let args = this.retainedEventArguments[eventName];
+				if (!args) args = [];
+				args.push(data);
+				this.retainedEventArguments[eventName] = args;
+			}
+			return;
+		}
+		listeners.forEach((listener) => listener(data));
+	}
+	hasListeners(eventName) {
+		var _a;
+		return !!((_a = this.listeners[eventName]) === null || _a === void 0 ? void 0 : _a.length);
+	}
+	registerWindowListener(windowEventName, pluginEventName) {
+		this.windowListeners[pluginEventName] = {
+			registered: false,
+			windowEventName,
+			pluginEventName,
+			handler: (event) => {
+				this.notifyListeners(pluginEventName, event);
+			}
+		};
+	}
+	unimplemented(msg = "not implemented") {
+		return new Capacitor.Exception(msg, ExceptionCode.Unimplemented);
+	}
+	unavailable(msg = "not available") {
+		return new Capacitor.Exception(msg, ExceptionCode.Unavailable);
+	}
+	async removeListener(eventName, listenerFunc) {
+		const listeners = this.listeners[eventName];
+		if (!listeners) return;
+		const index = listeners.indexOf(listenerFunc);
+		if (index !== -1) this.listeners[eventName].splice(index, 1);
+		if (!this.listeners[eventName].length) this.removeWindowListener(this.windowListeners[eventName]);
+	}
+	addWindowListener(handle) {
+		window.addEventListener(handle.windowEventName, handle.handler);
+		handle.registered = true;
+	}
+	removeWindowListener(handle) {
+		if (!handle) return;
+		window.removeEventListener(handle.windowEventName, handle.handler);
+		handle.registered = false;
+	}
+	sendRetainedArgumentsForEvent(eventName) {
+		const args = this.retainedEventArguments[eventName];
+		if (!args) return;
+		delete this.retainedEventArguments[eventName];
+		args.forEach((arg) => {
+			this.notifyListeners(eventName, arg);
+		});
+	}
+};
+/******** END WEB VIEW PLUGIN ********/
+/******** COOKIES PLUGIN ********/
+/**
+* Safely web encode a string value (inspired by js-cookie)
+* @param str The string value to encode
+*/
+var encode = (str) => encodeURIComponent(str).replace(/%(2[346B]|5E|60|7C)/g, decodeURIComponent).replace(/[()]/g, escape);
+/**
+* Safely web decode a string value (inspired by js-cookie)
+* @param str The string value to decode
+*/
+var decode = (str) => str.replace(/(%[\dA-F]{2})+/gi, decodeURIComponent);
+var CapacitorCookiesPluginWeb = class extends WebPlugin {
+	async getCookies() {
+		const cookies = document.cookie;
+		const cookieMap = {};
+		cookies.split(";").forEach((cookie) => {
+			if (cookie.length <= 0) return;
+			let [key, value] = cookie.replace(/=/, "CAP_COOKIE").split("CAP_COOKIE");
+			key = decode(key).trim();
+			value = decode(value).trim();
+			cookieMap[key] = value;
+		});
+		return cookieMap;
+	}
+	async setCookie(options) {
+		try {
+			const encodedKey = encode(options.key);
+			const encodedValue = encode(options.value);
+			const expires = options.expires ? `; expires=${options.expires.replace("expires=", "")}` : "";
+			const path = (options.path || "/").replace("path=", "");
+			const domain = options.url != null && options.url.length > 0 ? `domain=${options.url}` : "";
+			document.cookie = `${encodedKey}=${encodedValue || ""}${expires}; path=${path}; ${domain};`;
+		} catch (error) {
+			return Promise.reject(error);
+		}
+	}
+	async deleteCookie(options) {
+		try {
+			document.cookie = `${options.key}=; Max-Age=0`;
+		} catch (error) {
+			return Promise.reject(error);
+		}
+	}
+	async clearCookies() {
+		try {
+			const cookies = document.cookie.split(";") || [];
+			for (const cookie of cookies) document.cookie = cookie.replace(/^ +/, "").replace(/=.*/, `=;expires=${(/* @__PURE__ */ new Date()).toUTCString()};path=/`);
+		} catch (error) {
+			return Promise.reject(error);
+		}
+	}
+	async clearAllCookies() {
+		try {
+			await this.clearCookies();
+		} catch (error) {
+			return Promise.reject(error);
+		}
+	}
+};
+registerPlugin("CapacitorCookies", { web: () => new CapacitorCookiesPluginWeb() });
+/**
+* Read in a Blob value and return it as a base64 string
+* @param blob The blob value to convert to a base64 string
+*/
+var readBlobAsBase64 = async (blob) => new Promise((resolve, reject) => {
+	const reader = new FileReader();
+	reader.onload = () => {
+		const base64String = reader.result;
+		resolve(base64String.indexOf(",") >= 0 ? base64String.split(",")[1] : base64String);
+	};
+	reader.onerror = (error) => reject(error);
+	reader.readAsDataURL(blob);
+});
+/**
+* Normalize an HttpHeaders map by lowercasing all of the values
+* @param headers The HttpHeaders object to normalize
+*/
+var normalizeHttpHeaders = (headers = {}) => {
+	const originalKeys = Object.keys(headers);
+	return Object.keys(headers).map((k) => k.toLocaleLowerCase()).reduce((acc, key, index) => {
+		acc[key] = headers[originalKeys[index]];
+		return acc;
+	}, {});
+};
+/**
+* Builds a string of url parameters that
+* @param params A map of url parameters
+* @param shouldEncode true if you should encodeURIComponent() the values (true by default)
+*/
+var buildUrlParams = (params, shouldEncode = true) => {
+	if (!params) return null;
+	return Object.entries(params).reduce((accumulator, entry) => {
+		const [key, value] = entry;
+		let encodedValue;
+		let item;
+		if (Array.isArray(value)) {
+			item = "";
+			value.forEach((str) => {
+				encodedValue = shouldEncode ? encodeURIComponent(str) : str;
+				item += `${key}=${encodedValue}&`;
+			});
+			item.slice(0, -1);
+		} else {
+			encodedValue = shouldEncode ? encodeURIComponent(value) : value;
+			item = `${key}=${encodedValue}`;
+		}
+		return `${accumulator}&${item}`;
+	}, "").substr(1);
+};
+/**
+* Build the RequestInit object based on the options passed into the initial request
+* @param options The Http plugin options
+* @param extra Any extra RequestInit values
+*/
+var buildRequestInit = (options, extra = {}) => {
+	const output = Object.assign({
+		method: options.method || "GET",
+		headers: options.headers
+	}, extra);
+	const type = normalizeHttpHeaders(options.headers)["content-type"] || "";
+	if (typeof options.data === "string") output.body = options.data;
+	else if (type.includes("application/x-www-form-urlencoded")) {
+		const params = new URLSearchParams();
+		for (const [key, value] of Object.entries(options.data || {})) params.set(key, value);
+		output.body = params.toString();
+	} else if (type.includes("multipart/form-data") || options.data instanceof FormData) {
+		const form = new FormData();
+		if (options.data instanceof FormData) options.data.forEach((value, key) => {
+			form.append(key, value);
+		});
+		else for (const key of Object.keys(options.data)) form.append(key, options.data[key]);
+		output.body = form;
+		const headers = new Headers(output.headers);
+		headers.delete("content-type");
+		output.headers = headers;
+	} else if (type.includes("application/json") || typeof options.data === "object") output.body = JSON.stringify(options.data);
+	return output;
+};
+var CapacitorHttpPluginWeb = class extends WebPlugin {
+	/**
+	* Perform an Http request given a set of options
+	* @param options Options to build the HTTP request
+	*/
+	async request(options) {
+		const requestInit = buildRequestInit(options, options.webFetchExtra);
+		const urlParams = buildUrlParams(options.params, options.shouldEncodeUrlParams);
+		const url = urlParams ? `${options.url}?${urlParams}` : options.url;
+		const response = await fetch(url, requestInit);
+		const contentType = response.headers.get("content-type") || "";
+		let { responseType = "text" } = response.ok ? options : {};
+		if (contentType.includes("application/json")) responseType = "json";
+		let data;
+		let blob;
+		switch (responseType) {
+			case "arraybuffer":
+			case "blob":
+				blob = await response.blob();
+				data = await readBlobAsBase64(blob);
+				break;
+			case "json":
+				data = await response.json();
+				break;
+			default: data = await response.text();
+		}
+		const headers = {};
+		response.headers.forEach((value, key) => {
+			headers[key] = value;
+		});
+		return {
+			data,
+			headers,
+			status: response.status,
+			url: response.url
+		};
+	}
+	/**
+	* Perform an Http GET request given a set of options
+	* @param options Options to build the HTTP request
+	*/
+	async get(options) {
+		return this.request(Object.assign(Object.assign({}, options), { method: "GET" }));
+	}
+	/**
+	* Perform an Http POST request given a set of options
+	* @param options Options to build the HTTP request
+	*/
+	async post(options) {
+		return this.request(Object.assign(Object.assign({}, options), { method: "POST" }));
+	}
+	/**
+	* Perform an Http PUT request given a set of options
+	* @param options Options to build the HTTP request
+	*/
+	async put(options) {
+		return this.request(Object.assign(Object.assign({}, options), { method: "PUT" }));
+	}
+	/**
+	* Perform an Http PATCH request given a set of options
+	* @param options Options to build the HTTP request
+	*/
+	async patch(options) {
+		return this.request(Object.assign(Object.assign({}, options), { method: "PATCH" }));
+	}
+	/**
+	* Perform an Http DELETE request given a set of options
+	* @param options Options to build the HTTP request
+	*/
+	async delete(options) {
+		return this.request(Object.assign(Object.assign({}, options), { method: "DELETE" }));
+	}
+};
+registerPlugin("CapacitorHttp", { web: () => new CapacitorHttpPluginWeb() });
+/******** END HTTP PLUGIN ********/
+/******** SYSTEM BARS PLUGIN ********/
+/**
+* Available status bar styles.
+*/
+var SystemBarsStyle;
+(function(SystemBarsStyle) {
+	/**
+	* Light system bar content on a dark background.
+	*
+	* @since 8.0.0
+	*/
+	SystemBarsStyle["Dark"] = "DARK";
+	/**
+	* For dark system bar content on a light background.
+	*
+	* @since 8.0.0
+	*/
+	SystemBarsStyle["Light"] = "LIGHT";
+	/**
+	* The style is based on the device appearance or the underlying content.
+	* If the device is using Dark mode, the system bars content will be light.
+	* If the device is using Light mode, the system bars content will be dark.
+	*
+	* @since 8.0.0
+	*/
+	SystemBarsStyle["Default"] = "DEFAULT";
+})(SystemBarsStyle || (SystemBarsStyle = {}));
+/**
+* Available system bar types.
+*/
+var SystemBarType;
+(function(SystemBarType) {
+	/**
+	* The top status bar on both Android and iOS.
+	*
+	* @since 8.0.0
+	*/
+	SystemBarType["StatusBar"] = "StatusBar";
+	/**
+	* The navigation bar (or gesture bar on iOS) on both Android and iOS.
+	*
+	* @since 8.0.0
+	*/
+	SystemBarType["NavigationBar"] = "NavigationBar";
+})(SystemBarType || (SystemBarType = {}));
+var SystemBarsPluginWeb = class extends WebPlugin {
+	async setStyle() {
+		this.unavailable("not available for web");
+	}
+	async setAnimation() {
+		this.unavailable("not available for web");
+	}
+	async show() {
+		this.unavailable("not available for web");
+	}
+	async hide() {
+		this.unavailable("not available for web");
+	}
+};
+registerPlugin("SystemBars", { web: () => new SystemBarsPluginWeb() });
+// src/lib/notificationPreferences.ts
+var NOTIFICATION_PREFS_KEY = "sakina_notification_prefs_v2";
+var FIRED_ALERTS_LEDGER_KEY = "sakina_fired_alerts_ledger_v1";
+var LEDGER_TTL_MS = 6048e5;
+function getCurrentTimezone() {
+	try {
+		return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+	} catch {
+		return "UTC";
+	}
+}
+function createDefaultNotificationPreferences(profile) {
+	const defaultVibrate = profile?.vibrateEnabled !== false;
+	const defaultSound = profile?.soundEnabled === false ? "silent" : "chime";
+	return {
+		version: 2,
+		masterEnabled: true,
+		adhanVolume: 1,
+		lastTimezone: getCurrentTimezone(),
+		lastScheduledAt: 0,
+		quietHours: {
+			enabled: false,
+			startTime: "23:00",
+			endTime: "04:30",
+			allowAdhanDuringQuiet: true
+		},
+		categories: {
+			prayer_adhan: {
+				id: "prayer_adhan",
+				enabled: true,
+				time: "00:00",
+				repeat: "prayer_times",
+				sound: "adhan",
+				vibrate: defaultVibrate,
+				engine: "alarm_manager"
+			},
+			prayer_entry: {
+				id: "prayer_entry",
+				enabled: profile?.smartPrayerRemindersEnabled !== false,
+				time: "00:00",
+				repeat: "prayer_times",
+				leadMinutes: profile?.prePrayerReminderMinutes ?? 10,
+				includeSunrise: true,
+				sound: defaultSound,
+				vibrate: defaultVibrate,
+				engine: "alarm_manager"
+			},
+			adhkar_morning: {
+				id: "adhkar_morning",
+				enabled: profile?.morningAdhkarEnabled !== false,
+				time: profile?.morningAdhkarTime ?? "06:30",
+				repeat: "daily",
+				sound: defaultSound,
+				vibrate: defaultVibrate,
+				engine: "alarm_manager"
+			},
+			adhkar_evening: {
+				id: "adhkar_evening",
+				enabled: profile?.eveningAdhkarEnabled !== false,
+				time: profile?.eveningAdhkarTime ?? "17:00",
+				repeat: "daily",
+				sound: defaultSound,
+				vibrate: defaultVibrate,
+				engine: "alarm_manager"
+			},
+			salawat_istighfar: {
+				id: "salawat_istighfar",
+				enabled: true,
+				time: "09:00",
+				endTime: "22:00",
+				repeat: "every_n_hours",
+				intervalHours: 2,
+				sound: defaultSound,
+				vibrate: defaultVibrate,
+				engine: "work_manager"
+			},
+			quran_ayah: {
+				id: "quran_ayah",
+				enabled: true,
+				time: "10:00",
+				repeat: "daily",
+				intervalHours: 12,
+				sound: defaultSound,
+				vibrate: defaultVibrate,
+				engine: "work_manager"
+			},
+			daily_wird: {
+				id: "daily_wird",
+				enabled: true,
+				time: "20:30",
+				repeat: "daily",
+				sound: defaultSound,
+				vibrate: defaultVibrate,
+				engine: "alarm_manager"
+			},
+			tasbih: {
+				id: "tasbih",
+				enabled: profile?.tasbihReminderEnabled !== false,
+				time: "07:00",
+				endTime: "23:00",
+				repeat: "every_n_hours",
+				intervalHours: Math.max(1, Math.min(24, Math.round(Number(profile?.tasbihReminderIntervalHours ?? 3)))),
+				sound: defaultSound,
+				vibrate: defaultVibrate,
+				engine: "work_manager"
+			},
+			friday: {
+				id: "friday",
+				enabled: true,
+				time: "09:30",
+				repeat: "weekly",
+				daysOfWeek: [5],
+				fridayKahfTime: "09:30",
+				fridaySalawatTime: "16:00",
+				sound: defaultSound,
+				vibrate: defaultVibrate,
+				engine: "alarm_manager"
+			},
+			islamic_occasions: {
+				id: "islamic_occasions",
+				enabled: true,
+				time: "08:00",
+				repeat: "hijri_events",
+				includeWhiteDays: true,
+				sound: defaultSound,
+				vibrate: defaultVibrate,
+				engine: "work_manager"
+			}
+		},
+		customReminders: []
+	};
+}
+function loadNotificationPreferences(profile) {
+	const defaults = createDefaultNotificationPreferences(profile);
+	if (typeof window === "undefined") return defaults;
+	try {
+		const raw = window.localStorage.getItem(NOTIFICATION_PREFS_KEY);
+		if (!raw) return defaults;
+		const parsed = JSON.parse(raw);
+		if (!parsed || typeof parsed !== "object") return defaults;
+		const mergedCategories = { ...defaults.categories };
+		if (parsed.categories && typeof parsed.categories === "object") {
+			for (const key of Object.keys(defaults.categories)) if (parsed.categories[key]) mergedCategories[key] = {
+				...defaults.categories[key],
+				...parsed.categories[key],
+				id: key
+			};
+		}
+		const customList = Array.isArray(parsed.customReminders) ? parsed.customReminders.filter((item) => Boolean(item && typeof item.id === "string" && typeof item.title === "string")).slice(0, 30) : [];
+		const quietHours = {
+			...defaults.quietHours,
+			...parsed.quietHours ?? {}
+		};
+		return {
+			version: 2,
+			masterEnabled: parsed.masterEnabled !== false,
+			adhanVolume: typeof parsed.adhanVolume === "number" && Number.isFinite(parsed.adhanVolume) ? Math.max(.1, Math.min(1, parsed.adhanVolume)) : 1,
+			lastTimezone: typeof parsed.lastTimezone === "string" && parsed.lastTimezone ? parsed.lastTimezone : defaults.lastTimezone,
+			lastScheduledAt: typeof parsed.lastScheduledAt === "number" ? parsed.lastScheduledAt : 0,
+			quietHours,
+			categories: mergedCategories,
+			customReminders: customList
+		};
+	} catch {
+		return defaults;
+	}
+}
+function saveNotificationPreferences(prefs) {
+	if (typeof window === "undefined") return;
+	try {
+		window.localStorage.setItem(NOTIFICATION_PREFS_KEY, JSON.stringify(prefs));
+	} catch {}
+}
+function isTimeInQuietHours(date, quietHours) {
+	if (!quietHours.enabled) return false;
+	const parseMinutes = (hhmm) => {
+		const [h, m] = hhmm.split(":").map(Number);
+		if (!Number.isFinite(h) || !Number.isFinite(m)) return null;
+		return h * 60 + m;
+	};
+	const start = parseMinutes(quietHours.startTime);
+	const end = parseMinutes(quietHours.endTime);
+	if (start === null || end === null || start === end) return false;
+	const current = date.getHours() * 60 + date.getMinutes();
+	if (start < end) return current >= start && current < end;
+	return current >= start || current < end;
+}
+function hashAlertIdToRequestCode(alertId) {
+	let hash = 0x811c9dc5;
+	for (let i = 0; i < alertId.length; i++) {
+		hash ^= alertId.charCodeAt(i);
+		hash = Math.imul(hash, 16777619);
+	}
+	return Math.abs(hash) & 0x7fffffff;
+}
+function readFiredLedger() {
+	if (typeof window === "undefined") return {};
+	try {
+		const raw = window.localStorage.getItem(FIRED_ALERTS_LEDGER_KEY);
+		if (!raw) return {};
+		const parsed = JSON.parse(raw);
+		if (!parsed || typeof parsed !== "object") return {};
+		const cutoff = Date.now() - LEDGER_TTL_MS;
+		const pruned = {};
+		for (const [k, ts] of Object.entries(parsed)) if (typeof ts === "number" && ts >= cutoff) pruned[k] = ts;
+		return pruned;
+	} catch {
+		return {};
+	}
+}
+function markAlertFiredIfNew(alertId) {
+	if (typeof window === "undefined") return true;
+	const ledger = readFiredLedger();
+	if (ledger[alertId]) return false;
+	ledger[alertId] = Date.now();
+	try {
+		window.localStorage.setItem(FIRED_ALERTS_LEDGER_KEY, JSON.stringify(ledger));
+	} catch {}
+	return true;
+}
+function clearFiredAlertsLedger() {
+	if (typeof window === "undefined") return;
+	try {
+		window.localStorage.removeItem(FIRED_ALERTS_LEDGER_KEY);
+	} catch {}
+}
+// src/lib/nativeBridge.ts
+var NativePlugin = registerPlugin("SakinaNotifications");
+async function queryNativeVibratorSupport() {
+	if (typeof window === "undefined") return null;
+	if (typeof window.SakinaAndroid?.hasVibrator === "function") try {
+		return Boolean(window.SakinaAndroid.hasVibrator());
+	} catch {
+		return null;
+	}
+	if (isCapacitorAndroid()) try {
+		const res = await NativePlugin.hasVibrator();
+		if (typeof res?.supported === "boolean") return res.supported;
+	} catch {
+		return null;
+	}
+	return null;
+}
+function triggerNativeCapacitorVibration(durations, amplitude = -1) {
+	if (!isCapacitorAndroid()) return false;
+	try {
+		NativePlugin.vibratePattern({
+			durations,
+			amplitude
+		}).catch(() => {});
+		return true;
+	} catch {
+		return false;
+	}
+}
+function isCapacitorAndroid() {
+	try {
+		if (Capacitor.isNativePlatform() && Capacitor.getPlatform() === "android") return true;
+		return typeof window !== "undefined" && Boolean(window.SakinaAndroid);
+	} catch {
+		return typeof window !== "undefined" && Boolean(window.SakinaAndroid);
+	}
+}
+function isAndroidNativeApp() {
+	if (typeof window === "undefined") return false;
+	return Boolean(isCapacitorAndroid() || window.SakinaAndroid?.scheduleNotificationsV2 || window.SakinaAndroid?.schedulePrayersJson);
+}
+async function getNativeNotificationStatus(fallbackScheduledCount = 0) {
+	const timezone = getCurrentTimezone();
+	if (isCapacitorAndroid()) try {
+		const status = await NativePlugin.getStatus();
+		return {
+			platform: "android-capacitor",
+			isNativeAndroid: true,
+			sdkInt: status.sdkInt ?? 34,
+			notificationsGranted: Boolean(status.notificationsGranted),
+			exactAlarmsGranted: Boolean(status.exactAlarmsGranted),
+			batteryOptimizationIgnored: Boolean(status.batteryOptimizationIgnored),
+			channelsReady: status.channelsReady !== false,
+			scheduledCount: status.scheduledCount ?? fallbackScheduledCount,
+			lastSyncAt: status.lastSyncAt ?? Date.now(),
+			timezone: status.timezone || timezone
+		};
+	} catch {}
+	if (typeof window !== "undefined" && window.SakinaAndroid) {
+		const b = window.SakinaAndroid;
+		return {
+			platform: "android-webview",
+			isNativeAndroid: true,
+			sdkInt: b.getAndroidSdkInt?.() ?? 34,
+			notificationsGranted: b.areNotificationsEnabled?.() ?? true,
+			exactAlarmsGranted: b.canScheduleExactAlarms?.() ?? true,
+			batteryOptimizationIgnored: b.isBatteryOptimizationIgnored?.() ?? false,
+			channelsReady: true,
+			scheduledCount: b.getScheduledAlarmCount?.() ?? fallbackScheduledCount,
+			lastSyncAt: Date.now(),
+			timezone
+		};
+	}
+	return {
+		platform: "web",
+		isNativeAndroid: false,
+		sdkInt: 0,
+		notificationsGranted: typeof window !== "undefined" && "Notification" in window ? Notification.permission === "granted" : false,
+		exactAlarmsGranted: false,
+		batteryOptimizationIgnored: false,
+		channelsReady: false,
+		scheduledCount: fallbackScheduledCount,
+		lastSyncAt: Date.now(),
+		timezone
+	};
+}
+async function requestNativeNotificationPermissions() {
+	if (isCapacitorAndroid()) try {
+		return await NativePlugin.requestPermissions();
+	} catch {}
+	if (typeof window !== "undefined" && window.SakinaAndroid?.requestNotificationPermission) {
+		window.SakinaAndroid.requestNotificationPermission();
+		return {
+			notificationsGranted: window.SakinaAndroid.areNotificationsEnabled?.() ?? true,
+			exactAlarmsGranted: window.SakinaAndroid.canScheduleExactAlarms?.() ?? false
+		};
+	}
+	if (typeof window !== "undefined" && "Notification" in window) return {
+		notificationsGranted: (Notification.permission === "granted" ? "granted" : await Notification.requestPermission()) === "granted",
+		exactAlarmsGranted: false
+	};
+	return {
+		notificationsGranted: false,
+		exactAlarmsGranted: false
+	};
+}
+async function openNativeExactAlarmSettings() {
+	if (isCapacitorAndroid()) try {
+		await NativePlugin.openExactAlarmSettings();
+		return true;
+	} catch {
+		return false;
+	}
+	if (typeof window !== "undefined" && window.SakinaAndroid?.openExactAlarmSettings) {
+		window.SakinaAndroid.openExactAlarmSettings();
+		return true;
+	}
+	return false;
+}
+async function openNativeBatterySettings() {
+	if (isCapacitorAndroid()) try {
+		await NativePlugin.openBatteryOptimizationSettings();
+		return true;
+	} catch {
+		return false;
+	}
+	if (typeof window !== "undefined" && window.SakinaAndroid?.openBatteryOptimizationSettings) {
+		window.SakinaAndroid.openBatteryOptimizationSettings();
+		return true;
+	}
+	return false;
+}
+async function openNativeChannelSettings(channelId) {
+	if (isCapacitorAndroid()) try {
+		await NativePlugin.openNotificationChannelSettings({ channelId });
+		return true;
+	} catch {
+		return false;
+	}
+	if (typeof window !== "undefined" && window.SakinaAndroid?.openNotificationSettings) {
+		window.SakinaAndroid.openNotificationSettings(channelId);
+		return true;
+	}
+	return false;
+}
+async function cacheAdhanAudioNatively(adhanId, url) {
+	if (isCapacitorAndroid()) try {
+		const res = await NativePlugin.cacheAdhanAudio({
+			adhanId,
+			url
+		});
+		return Boolean(res.cached);
+	} catch {
+		return false;
+	}
+	if (typeof window !== "undefined" && window.SakinaAndroid?.cacheAdhanAudio) {
+		window.SakinaAndroid.cacheAdhanAudio(adhanId, url);
+		return true;
+	}
+	return false;
+}
+function syncNativeAndroidAlarms(alerts) {
+	if (typeof window === "undefined" || !window.SakinaAndroid?.schedulePrayersJson) return false;
+	try {
+		window.SakinaAndroid.schedulePrayersJson(JSON.stringify(alerts));
+		return true;
+	} catch (err) {
+		console.warn("Android native alarm sync failed:", err);
+		return false;
+	}
+}
+async function syncNativeNotificationScheduleV2(prefs, alerts, prayerConfig) {
+	const settingsJson = JSON.stringify(prefs);
+	const alertsJson = JSON.stringify(alerts);
+	const prayerConfigJson = JSON.stringify(prayerConfig);
+	if (isCapacitorAndroid()) try {
+		await NativePlugin.saveSettingsAndSchedule({
+			settingsJson,
+			alertsJson,
+			prayerConfigJson
+		});
+		return true;
+	} catch (err) {
+		console.warn("Capacitor SakinaNotifications schedule failed:", err);
+	}
+	if (typeof window !== "undefined" && window.SakinaAndroid?.scheduleNotificationsV2) try {
+		window.SakinaAndroid.scheduleNotificationsV2(settingsJson, alertsJson, prayerConfigJson);
+		return true;
+	} catch (err) {
+		console.warn("Android V2 bridge schedule failed:", err);
+	}
+	return false;
+}
+async function triggerNativeTestNotification(payload) {
+	if (isCapacitorAndroid()) try {
+		const res = await NativePlugin.testNotification(payload);
+		return Boolean(res.ok);
+	} catch {
+		return false;
+	}
+	if (typeof window !== "undefined" && window.SakinaAndroid?.triggerTestNotification) try {
+		window.SakinaAndroid.triggerTestNotification(JSON.stringify(payload));
+		return true;
+	} catch {
+		return false;
+	}
+	return false;
+}
+function isWebPushSupported() {
+	return typeof window !== "undefined" && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+}
+function urlBase64ToUint8Array(base64String) {
+	const base64 = (base64String + "=".repeat((4 - base64String.length % 4) % 4)).replace(/-/g, "+").replace(/_/g, "/");
+	const rawData = window.atob(base64);
+	const buffer = new ArrayBuffer(rawData.length);
+	const outputArray = new Uint8Array(buffer);
+	for (let i = 0; i < rawData.length; ++i) outputArray[i] = rawData.charCodeAt(i);
+	return outputArray;
+}
+function uint8ArrayToBase64Url(buf) {
+	if (!buf) return "";
+	const bytes = new Uint8Array(buf);
+	let binary = "";
+	for (let i = 0; i < bytes.byteLength; i++) binary += String.fromCharCode(bytes[i]);
+	return window.btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+async function fetchVapidPublicKey() {
+	const res = await fetch("/api/push/vapid-public-key", { cache: "no-store" });
+	if (!res.ok) throw new Error("تعذر جلب مفتاح الإشعارات من الخادم");
+	const data = await res.json();
+	if (!data.publicKey) throw new Error("مفتاح الإشعارات غير متوفر حالياً");
+	return data.publicKey;
+}
+function buildPushScheduleConfig(profile) {
+	let ianaTimeZone = "UTC";
+	try {
+		ianaTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+	} catch {
+		ianaTimeZone = "UTC";
+	}
+	return {
+		city: profile.city,
+		latitude: profile.latitude,
+		longitude: profile.longitude,
+		madhhab: profile.madhhab,
+		calcMethod: profile.calcMethod,
+		prayerOffsets: profile.prayerOffsets ?? {},
+		prayerAdhans: profile.prayerAdhans ?? {},
+		prayerNotifyModes: profile.prayerNotifyModes ?? {},
+		smartPrayerRemindersEnabled: profile.smartPrayerRemindersEnabled !== false,
+		prePrayerReminderMinutes: profile.prePrayerReminderMinutes ?? 10,
+		morningAdhkarEnabled: Boolean(profile.morningAdhkarEnabled),
+		eveningAdhkarEnabled: Boolean(profile.eveningAdhkarEnabled),
+		morningAdhkarTime: profile.morningAdhkarTime ?? "06:30",
+		eveningAdhkarTime: profile.eveningAdhkarTime ?? "17:00",
+		tasbihReminderEnabled: profile.tasbihReminderEnabled !== false,
+		tasbihReminderIntervalHours: Math.max(1, Math.min(24, Math.round(Number(profile.tasbihReminderIntervalHours ?? 3)))),
+		ianaTimeZone
+	};
+}
+async function getExistingPushSubscription() {
+	if (!isWebPushSupported()) return null;
+	try {
+		const reg = await navigator.serviceWorker.getRegistration();
+		if (!reg) return null;
+		return await reg.pushManager.getSubscription();
+	} catch {
+		return null;
+	}
+}
+async function registerPeriodicPrayerSync() {
+	if (!("serviceWorker" in navigator)) return false;
+	try {
+		const reg = await navigator.serviceWorker.ready;
+		if (reg.periodicSync && typeof reg.periodicSync.register === "function") {
+			await reg.periodicSync.register("sakina-prayer-sync", { minInterval: 9e5 });
+			return true;
+		}
+	} catch {}
+	return false;
+}
+async function enableBackgroundWebPush(profile) {
+	if (isAndroidNativeApp()) {
+		const perm = await requestNativeNotificationPermissions();
+		return {
+			subscribed: perm.notificationsGranted,
+			message: perm.notificationsGranted ? "تم تفعيل الإشعارات الأصلية على Android (AlarmManager + WorkManager)." : "يرجى السماح بصلاحية الإشعارات من إعدادات الهاتف."
+		};
+	}
+	if (!isWebPushSupported()) return {
+		subscribed: false,
+		message: "متصفحك الحالي لا يدعم إشعارات الخلفية (Web Push)."
+	};
+	const user = auth.currentUser;
+	if (!user) return {
+		subscribed: false,
+		message: "يرجى تسجيل الدخول أولاً لتفعيل إشعارات الخلفية."
+	};
+	if ((Notification.permission === "granted" ? "granted" : await Notification.requestPermission()) !== "granted") return {
+		subscribed: false,
+		message: "تم رفض صلاحية الإشعارات؛ يرجى تفعيلها من إعدادات المتصفح أو الهاتف."
+	};
+	const reg = await navigator.serviceWorker.ready;
+	const vapidPublicKey = await fetchVapidPublicKey();
+	const appServerKey = urlBase64ToUint8Array(vapidPublicKey);
+	let subscription = await reg.pushManager.getSubscription();
+	if (subscription) {
+		const currentKey = uint8ArrayToBase64Url(subscription.options?.applicationServerKey ?? null);
+		if (currentKey && currentKey !== vapidPublicKey) {
+			await subscription.unsubscribe().catch(() => {});
+			subscription = null;
+		}
+	}
+	if (!subscription) subscription = await reg.pushManager.subscribe({
+		userVisibleOnly: true,
+		applicationServerKey: appServerKey
+	});
+	const idToken = await user.getIdToken();
+	const res = await fetch("/api/push/subscribe", {
+		method: "POST",
+		headers: {
+			"Content-Type": "application/json",
+			Authorization: `Bearer ${idToken}`
+		},
+		body: JSON.stringify({
+			subscription: subscription.toJSON(),
+			config: buildPushScheduleConfig(profile)
+		})
+	});
+	if (!res.ok) return {
+		subscribed: false,
+		message: (await res.json().catch(() => ({}))).error || "تعذر حفظ اشتراك الإشعارات على الخادم."
+	};
+	await registerPeriodicPrayerSync();
+	return {
+		subscribed: true,
+		message: "تم تفعيل إشعارات الصلاة والأذكار في الخلفية بنجاح حتى عند إغلاق التطبيق."
+	};
+}
+async function syncPushScheduleWithServer(profile) {
+	if (isAndroidNativeApp()) return false;
+	if (!isWebPushSupported() || Notification.permission !== "granted") return false;
+	const user = auth.currentUser;
+	if (!user) return false;
+	try {
+		const reg = await navigator.serviceWorker.ready;
+		const vapidPublicKey = await fetchVapidPublicKey();
+		let subscription = await reg.pushManager.getSubscription();
+		if (subscription) {
+			const currentKey = uint8ArrayToBase64Url(subscription.options?.applicationServerKey ?? null);
+			if (currentKey && currentKey !== vapidPublicKey) {
+				await subscription.unsubscribe().catch(() => {});
+				subscription = null;
+			}
+		}
+		if (!subscription) {
+			subscription = await reg.pushManager.subscribe({
+				userVisibleOnly: true,
+				applicationServerKey: urlBase64ToUint8Array(vapidPublicKey)
+			});
+			await registerPeriodicPrayerSync();
+		}
+		const idToken = await user.getIdToken();
+		return (await fetch("/api/push/subscribe", {
+			method: "POST",
+			headers: {
+				"Content-Type": "application/json",
+				Authorization: `Bearer ${idToken}`
+			},
+			body: JSON.stringify({
+				subscription: subscription.toJSON(),
+				config: buildPushScheduleConfig(profile)
+			})
+		})).ok;
+	} catch {
+		return false;
+	}
+}
+async function sendBackgroundTestPush(kind = "prayer") {
+	const user = auth.currentUser;
+	if (!user) return {
+		ok: false,
+		message: "يرجى تسجيل الدخول أولاً."
+	};
+	const idToken = await user.getIdToken();
+	const res = await fetch("/api/push/test", {
+		method: "POST",
+		headers: {
+			"Content-Type": "application/json",
+			Authorization: `Bearer ${idToken}`
+		},
+		body: JSON.stringify({ kind })
+	});
+	const data = await res.json().catch(() => ({}));
+	if (!res.ok) return {
+		ok: false,
+		message: data.error || "تعذر إرسال الإشعار التجريبي."
+	};
+	return {
+		ok: true,
+		message: "تم إرسال إشعار الخلفية التجريبي إلى جهازك!"
+	};
+}
+async function syncAlertsToServiceWorker(alerts) {
+	if (!("serviceWorker" in navigator)) return;
+	try {
+		const worker = (await navigator.serviceWorker.ready).active || navigator.serviceWorker.controller;
+		if (worker) worker.postMessage({
+			type: "SYNC_LOCAL_ALERTS",
+			alerts
+		});
+	} catch {}
+}
 // src/lib/audioManager.ts
 async function downloadAudioWithProgress(key, url, meta, onProgress, signal) {
 	const proxyUrl = `/api/audio-proxy?url=${encodeURIComponent(url)}`;
@@ -65567,58 +66715,193 @@ function triggerIosTapticSwitch() {
 		return false;
 	}
 }
-function normalizeHapticPattern(pattern) {
-	if (typeof pattern === "number") return Math.max(40, Math.round(pattern));
-	if (!Array.isArray(pattern) || pattern.length === 0) return 45;
+var HAPTIC_INTENSITY_KEY = "sakina_haptic_intensity_v1";
+var HAPTIC_INTENSITY_OPTIONS = [
+	{
+		id: "off",
+		label: "إيقاف",
+		multiplier: 0,
+		amplitude: 0
+	},
+	{
+		id: "light",
+		label: "خفيف",
+		multiplier: .52,
+		amplitude: 95
+	},
+	{
+		id: "medium",
+		label: "متوسط",
+		multiplier: 1,
+		amplitude: 175
+	},
+	{
+		id: "strong",
+		label: "قوي",
+		multiplier: 1.65,
+		amplitude: 255
+	}
+];
+var cachedNativeHasVibrator = null;
+function isInsideCrossOriginFrame() {
+	if (typeof window === "undefined") return false;
+	try {
+		return window.self !== window.top;
+	} catch {
+		return true;
+	}
+}
+function loadHapticIntensity(legacyEnabled = true) {
+	if (typeof window === "undefined") return legacyEnabled ? "medium" : "off";
+	try {
+		const raw = localStorage.getItem(HAPTIC_INTENSITY_KEY);
+		if (raw === "off" || raw === "light" || raw === "medium" || raw === "strong") return raw;
+	} catch {}
+	return legacyEnabled ? "medium" : "off";
+}
+function saveHapticIntensity(intensity) {
+	if (typeof window === "undefined") return;
+	try {
+		localStorage.setItem(HAPTIC_INTENSITY_KEY, intensity);
+	} catch {}
+}
+function getIntensityConfig(intensity) {
+	return HAPTIC_INTENSITY_OPTIONS.find((opt) => opt.id === intensity) ?? HAPTIC_INTENSITY_OPTIONS[2];
+}
+function getHapticSupportStatus() {
+	if (typeof window === "undefined") return {
+		supported: false,
+		source: "none",
+		isIframeBlocked: false,
+		message: "الاهتزاز غير مدعوم في هذه البيئة."
+	};
+	const win = window;
+	if (typeof win.SakinaAndroid?.hasVibrator === "function") try {
+		const hasHw = Boolean(win.SakinaAndroid.hasVibrator());
+		cachedNativeHasVibrator = hasHw;
+		if (!hasHw) return {
+			supported: false,
+			source: "none",
+			isIframeBlocked: false,
+			message: "هذا الجهاز لا يحتوي على محرك اهتزاز."
+		};
+		return {
+			supported: true,
+			source: "android",
+			isIframeBlocked: false,
+			message: "اهتزاز Android الأصلي جاهز"
+		};
+	} catch {}
+	if (isCapacitorAndroid()) {
+		if (cachedNativeHasVibrator === false) return {
+			supported: false,
+			source: "none",
+			isIframeBlocked: false,
+			message: "هذا الجهاز لا يحتوي على محرك اهتزاز."
+		};
+		return {
+			supported: true,
+			source: "android",
+			isIframeBlocked: false,
+			message: "اهتزاز Android الأصلي جاهز"
+		};
+	}
+	if (typeof win.SakinaAndroid?.vibrateWithIntensity === "function" || typeof win.SakinaAndroid?.vibratePattern === "function") return {
+		supported: true,
+		source: "android",
+		isIframeBlocked: false,
+		message: "اهتزاز Android الأصلي جاهز"
+	};
+	if (isInsideCrossOriginFrame()) return {
+		supported: false,
+		source: "none",
+		isIframeBlocked: true,
+		message: "المتصفح يمنع الاهتزاز داخل نافذة المعاينة؛ افتح التطبيق مباشرة أو ثبّته على هاتفك."
+	};
+	if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") return {
+		supported: true,
+		source: "browser",
+		isIframeBlocked: false,
+		message: "اهتزاز المتصفح مدعوم على هذا الجهاز"
+	};
+	if (isIosTapticCapable()) return {
+		supported: true,
+		source: "ios",
+		isIframeBlocked: false,
+		message: "اهتزاز لمسي (iOS) — يتطلب تفعيل \"لمس النظام\" في الإعدادات."
+	};
+	return {
+		supported: false,
+		source: "none",
+		isIframeBlocked: false,
+		message: "هذا الجهاز أو المتصفح لا يدعم الاهتزاز."
+	};
+}
+async function resolveHapticSupportStatus() {
+	const nativeSupported = await queryNativeVibratorSupport();
+	if (typeof nativeSupported === "boolean") cachedNativeHasVibrator = nativeSupported;
+	return getHapticSupportStatus();
+}
+function normalizeHapticPattern(pattern, intensity) {
+	const cfg = getIntensityConfig(intensity);
+	const scalePulse = (ms) => Math.max(15, Math.min(900, Math.round(ms * cfg.multiplier)));
+	const scalePause = (ms) => Math.max(25, Math.min(900, Math.round(ms)));
+	if (typeof pattern === "number") return scalePulse(pattern);
+	if (!Array.isArray(pattern) || pattern.length === 0) return scalePulse(42);
 	return pattern.map((ms, index) => {
 		const clean = Math.round(Number(ms) || 0);
-		return index % 2 === 0 ? Math.max(38, clean) : Math.max(30, clean);
+		return index % 2 === 0 ? scalePulse(clean || 42) : scalePause(clean || 45);
 	});
 }
-function triggerHapticFeedback(pattern, enabled = true) {
+function triggerHapticFeedback(pattern, enabled = true, intensityOverride) {
 	if (!enabled || typeof window === "undefined") return false;
-	const normalized = normalizeHapticPattern(pattern);
+	const intensity = intensityOverride ?? loadHapticIntensity(enabled);
+	if (intensity === "off") return false;
+	const support = getHapticSupportStatus();
+	if (!support.supported) return false;
+	const cfg = getIntensityConfig(intensity);
+	const normalized = normalizeHapticPattern(pattern, intensity);
 	const arr = Array.isArray(normalized) ? normalized : [normalized];
 	let triggered = false;
 	try {
 		const win = window;
-		if (win.SakinaAndroid?.vibratePattern) {
+		if (typeof win.SakinaAndroid?.vibrateWithIntensity === "function") {
+			triggered = Boolean(win.SakinaAndroid.vibrateWithIntensity(JSON.stringify(arr), cfg.amplitude));
+			if (triggered) return true;
+		} else if (typeof win.SakinaAndroid?.vibratePattern === "function") {
 			win.SakinaAndroid.vibratePattern(JSON.stringify(arr));
-			triggered = true;
+			return true;
+		}
+		if (isCapacitorAndroid()) {
+			if (triggerNativeCapacitorVibration(arr, cfg.amplitude)) return true;
 		}
 		const capHaptics = win.Capacitor?.Plugins?.Haptics;
 		if (capHaptics) {
 			if (arr.length > 1 && capHaptics.vibrate) {
-				capHaptics.vibrate({ duration: Math.min(300, arr[0] ?? 90) });
+				capHaptics.vibrate({ duration: Math.min(300, arr[0] ?? 70) });
 				triggered = true;
 			} else if (capHaptics.impact) {
-				capHaptics.impact({ style: (arr[0] ?? 40) >= 70 ? "HEAVY" : "MEDIUM" });
+				const style = intensity === "strong" ? "HEAVY" : intensity === "light" ? "LIGHT" : "MEDIUM";
+				capHaptics.impact({ style });
 				triggered = true;
 			} else if (capHaptics.vibrate) {
-				capHaptics.vibrate({ duration: arr[0] ?? 45 });
+				capHaptics.vibrate({ duration: arr[0] ?? 40 });
 				triggered = true;
 			}
 		}
 	} catch {}
-	try {
-		if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
-			const ok = navigator.vibrate(normalized);
-			triggered = triggered || ok;
-		}
+	if (!triggered && support.source === "browser") try {
+		if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") triggered = Boolean(navigator.vibrate(normalized));
 	} catch {}
-	if (!triggered && isAppleMobileDevice()) triggered = triggerIosTapticSwitch();
+	if (!triggered && support.source === "ios") triggered = triggerIosTapticSwitch();
 	return triggered;
 }
 function getHapticDiagnosticHint() {
-	if (typeof window === "undefined") return "";
-	try {
-		if (window.self !== window.top) return "المتصفح يمنع الاهتزاز داخل نافذة المعاينة؛ افتح التطبيق في تبويب مستقل أو ثبّته كتطبيق ليشتغل الاهتزاز.";
-	} catch {
-		return "المتصفح يمنع الاهتزاز داخل نافذة المعاينة؛ افتح التطبيق مباشرة في المتصفح ليشتغل الاهتزاز.";
-	}
-	if (isAppleMobileDevice() && !isIosTapticCapable()) return "اهتزاز الويب على الآيفون يتطلب تحديث iOS 17.4 فأحدث وتفعيل \"لمس النظام\" في إعدادات الهاتف.";
-	if (isAppleMobileDevice()) return "تأكد من تفعيل \"لمس النظام (System Haptics)\" في إعدادات الآيفون ← الأصوات والحس اللمسي.";
-	return "تأكد من تفعيل الاهتزاز باللمس في إعدادات الهاتف وإيقاف وضع توفير الطاقة، وفتح التطبيق مباشرة في Chrome.";
+	const support = getHapticSupportStatus();
+	if (!support.supported) return support.message;
+	if (support.source === "ios") return "تأكد من تفعيل \"لمس النظام (System Haptics)\" في إعدادات الآيفون ← الأصوات والحس اللمسي.";
+	if (support.source === "android") return "تأكد من تفعيل الاهتزاز باللمس في إعدادات الهاتف وإيقاف وضع توفير الطاقة.";
+	return "تأكد من تفعيل الاهتزاز باللمس في إعدادات الهاتف وإيقاف وضع توفير الطاقة.";
 }
 function playSoftTasbihTone(isMilestone = false) {
 	try {
@@ -67035,1127 +68318,6 @@ var NOTIFICATION_CHANNEL_IDS = {
 	islamic_occasions: "sakina_occasions_channel",
 	custom: "sakina_custom_channel"
 };
-// src/lib/notificationPreferences.ts
-var NOTIFICATION_PREFS_KEY = "sakina_notification_prefs_v2";
-var FIRED_ALERTS_LEDGER_KEY = "sakina_fired_alerts_ledger_v1";
-var LEDGER_TTL_MS = 6048e5;
-function getCurrentTimezone() {
-	try {
-		return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-	} catch {
-		return "UTC";
-	}
-}
-function createDefaultNotificationPreferences(profile) {
-	const defaultVibrate = profile?.vibrateEnabled !== false;
-	const defaultSound = profile?.soundEnabled === false ? "silent" : "chime";
-	return {
-		version: 2,
-		masterEnabled: true,
-		adhanVolume: 1,
-		lastTimezone: getCurrentTimezone(),
-		lastScheduledAt: 0,
-		quietHours: {
-			enabled: false,
-			startTime: "23:00",
-			endTime: "04:30",
-			allowAdhanDuringQuiet: true
-		},
-		categories: {
-			prayer_adhan: {
-				id: "prayer_adhan",
-				enabled: true,
-				time: "00:00",
-				repeat: "prayer_times",
-				sound: "adhan",
-				vibrate: defaultVibrate,
-				engine: "alarm_manager"
-			},
-			prayer_entry: {
-				id: "prayer_entry",
-				enabled: profile?.smartPrayerRemindersEnabled !== false,
-				time: "00:00",
-				repeat: "prayer_times",
-				leadMinutes: profile?.prePrayerReminderMinutes ?? 10,
-				includeSunrise: true,
-				sound: defaultSound,
-				vibrate: defaultVibrate,
-				engine: "alarm_manager"
-			},
-			adhkar_morning: {
-				id: "adhkar_morning",
-				enabled: profile?.morningAdhkarEnabled !== false,
-				time: profile?.morningAdhkarTime ?? "06:30",
-				repeat: "daily",
-				sound: defaultSound,
-				vibrate: defaultVibrate,
-				engine: "alarm_manager"
-			},
-			adhkar_evening: {
-				id: "adhkar_evening",
-				enabled: profile?.eveningAdhkarEnabled !== false,
-				time: profile?.eveningAdhkarTime ?? "17:00",
-				repeat: "daily",
-				sound: defaultSound,
-				vibrate: defaultVibrate,
-				engine: "alarm_manager"
-			},
-			salawat_istighfar: {
-				id: "salawat_istighfar",
-				enabled: true,
-				time: "09:00",
-				endTime: "22:00",
-				repeat: "every_n_hours",
-				intervalHours: 2,
-				sound: defaultSound,
-				vibrate: defaultVibrate,
-				engine: "work_manager"
-			},
-			quran_ayah: {
-				id: "quran_ayah",
-				enabled: true,
-				time: "10:00",
-				repeat: "daily",
-				intervalHours: 12,
-				sound: defaultSound,
-				vibrate: defaultVibrate,
-				engine: "work_manager"
-			},
-			daily_wird: {
-				id: "daily_wird",
-				enabled: true,
-				time: "20:30",
-				repeat: "daily",
-				sound: defaultSound,
-				vibrate: defaultVibrate,
-				engine: "alarm_manager"
-			},
-			tasbih: {
-				id: "tasbih",
-				enabled: profile?.tasbihReminderEnabled !== false,
-				time: "07:00",
-				endTime: "23:00",
-				repeat: "every_n_hours",
-				intervalHours: Math.max(1, Math.min(24, Math.round(Number(profile?.tasbihReminderIntervalHours ?? 3)))),
-				sound: defaultSound,
-				vibrate: defaultVibrate,
-				engine: "work_manager"
-			},
-			friday: {
-				id: "friday",
-				enabled: true,
-				time: "09:30",
-				repeat: "weekly",
-				daysOfWeek: [5],
-				fridayKahfTime: "09:30",
-				fridaySalawatTime: "16:00",
-				sound: defaultSound,
-				vibrate: defaultVibrate,
-				engine: "alarm_manager"
-			},
-			islamic_occasions: {
-				id: "islamic_occasions",
-				enabled: true,
-				time: "08:00",
-				repeat: "hijri_events",
-				includeWhiteDays: true,
-				sound: defaultSound,
-				vibrate: defaultVibrate,
-				engine: "work_manager"
-			}
-		},
-		customReminders: []
-	};
-}
-function loadNotificationPreferences(profile) {
-	const defaults = createDefaultNotificationPreferences(profile);
-	if (typeof window === "undefined") return defaults;
-	try {
-		const raw = window.localStorage.getItem(NOTIFICATION_PREFS_KEY);
-		if (!raw) return defaults;
-		const parsed = JSON.parse(raw);
-		if (!parsed || typeof parsed !== "object") return defaults;
-		const mergedCategories = { ...defaults.categories };
-		if (parsed.categories && typeof parsed.categories === "object") {
-			for (const key of Object.keys(defaults.categories)) if (parsed.categories[key]) mergedCategories[key] = {
-				...defaults.categories[key],
-				...parsed.categories[key],
-				id: key
-			};
-		}
-		const customList = Array.isArray(parsed.customReminders) ? parsed.customReminders.filter((item) => Boolean(item && typeof item.id === "string" && typeof item.title === "string")).slice(0, 30) : [];
-		const quietHours = {
-			...defaults.quietHours,
-			...parsed.quietHours ?? {}
-		};
-		return {
-			version: 2,
-			masterEnabled: parsed.masterEnabled !== false,
-			adhanVolume: typeof parsed.adhanVolume === "number" && Number.isFinite(parsed.adhanVolume) ? Math.max(.1, Math.min(1, parsed.adhanVolume)) : 1,
-			lastTimezone: typeof parsed.lastTimezone === "string" && parsed.lastTimezone ? parsed.lastTimezone : defaults.lastTimezone,
-			lastScheduledAt: typeof parsed.lastScheduledAt === "number" ? parsed.lastScheduledAt : 0,
-			quietHours,
-			categories: mergedCategories,
-			customReminders: customList
-		};
-	} catch {
-		return defaults;
-	}
-}
-function saveNotificationPreferences(prefs) {
-	if (typeof window === "undefined") return;
-	try {
-		window.localStorage.setItem(NOTIFICATION_PREFS_KEY, JSON.stringify(prefs));
-	} catch {}
-}
-function isTimeInQuietHours(date, quietHours) {
-	if (!quietHours.enabled) return false;
-	const parseMinutes = (hhmm) => {
-		const [h, m] = hhmm.split(":").map(Number);
-		if (!Number.isFinite(h) || !Number.isFinite(m)) return null;
-		return h * 60 + m;
-	};
-	const start = parseMinutes(quietHours.startTime);
-	const end = parseMinutes(quietHours.endTime);
-	if (start === null || end === null || start === end) return false;
-	const current = date.getHours() * 60 + date.getMinutes();
-	if (start < end) return current >= start && current < end;
-	return current >= start || current < end;
-}
-function hashAlertIdToRequestCode(alertId) {
-	let hash = 0x811c9dc5;
-	for (let i = 0; i < alertId.length; i++) {
-		hash ^= alertId.charCodeAt(i);
-		hash = Math.imul(hash, 16777619);
-	}
-	return Math.abs(hash) & 0x7fffffff;
-}
-function readFiredLedger() {
-	if (typeof window === "undefined") return {};
-	try {
-		const raw = window.localStorage.getItem(FIRED_ALERTS_LEDGER_KEY);
-		if (!raw) return {};
-		const parsed = JSON.parse(raw);
-		if (!parsed || typeof parsed !== "object") return {};
-		const cutoff = Date.now() - LEDGER_TTL_MS;
-		const pruned = {};
-		for (const [k, ts] of Object.entries(parsed)) if (typeof ts === "number" && ts >= cutoff) pruned[k] = ts;
-		return pruned;
-	} catch {
-		return {};
-	}
-}
-function markAlertFiredIfNew(alertId) {
-	if (typeof window === "undefined") return true;
-	const ledger = readFiredLedger();
-	if (ledger[alertId]) return false;
-	ledger[alertId] = Date.now();
-	try {
-		window.localStorage.setItem(FIRED_ALERTS_LEDGER_KEY, JSON.stringify(ledger));
-	} catch {}
-	return true;
-}
-function clearFiredAlertsLedger() {
-	if (typeof window === "undefined") return;
-	try {
-		window.localStorage.removeItem(FIRED_ALERTS_LEDGER_KEY);
-	} catch {}
-}
-// node_modules/@capacitor/core/dist/index.js
-/*! Capacitor: https://capacitorjs.com/ - MIT License */
-var ExceptionCode;
-(function(ExceptionCode) {
-	/**
-	* API is not implemented.
-	*
-	* This usually means the API can't be used because it is not implemented for
-	* the current platform.
-	*/
-	ExceptionCode["Unimplemented"] = "UNIMPLEMENTED";
-	/**
-	* API is not available.
-	*
-	* This means the API can't be used right now because:
-	*   - it is currently missing a prerequisite, such as network connectivity
-	*   - it requires a particular platform or browser version
-	*/
-	ExceptionCode["Unavailable"] = "UNAVAILABLE";
-})(ExceptionCode || (ExceptionCode = {}));
-var CapacitorException = class extends Error {
-	constructor(message, code, data) {
-		super(message);
-		this.message = message;
-		this.code = code;
-		this.data = data;
-	}
-};
-var getPlatformId = (win) => {
-	var _a, _b;
-	if (win === null || win === void 0 ? void 0 : win.androidBridge) return "android";
-	else if ((_b = (_a = win === null || win === void 0 ? void 0 : win.webkit) === null || _a === void 0 ? void 0 : _a.messageHandlers) === null || _b === void 0 ? void 0 : _b.bridge) return "ios";
-	else return "web";
-};
-var createCapacitor = (win) => {
-	const capCustomPlatform = win.CapacitorCustomPlatform || null;
-	const cap = win.Capacitor || {};
-	const Plugins = cap.Plugins = cap.Plugins || {};
-	const getPlatform = () => {
-		return capCustomPlatform !== null ? capCustomPlatform.name : getPlatformId(win);
-	};
-	const isNativePlatform = () => getPlatform() !== "web";
-	const isPluginAvailable = (pluginName) => {
-		const plugin = registeredPlugins.get(pluginName);
-		if (plugin === null || plugin === void 0 ? void 0 : plugin.platforms.has(getPlatform())) return true;
-		if (getPluginHeader(pluginName)) return true;
-		return false;
-	};
-	const getPluginHeader = (pluginName) => {
-		var _a;
-		return (_a = cap.PluginHeaders) === null || _a === void 0 ? void 0 : _a.find((h) => h.name === pluginName);
-	};
-	const handleError = (err) => win.console.error(err);
-	const registeredPlugins = /* @__PURE__ */ new Map();
-	const registerPlugin = (pluginName, jsImplementations = {}) => {
-		const registeredPlugin = registeredPlugins.get(pluginName);
-		if (registeredPlugin) {
-			console.warn(`Capacitor plugin "${pluginName}" already registered. Cannot register plugins twice.`);
-			return registeredPlugin.proxy;
-		}
-		const platform = getPlatform();
-		const pluginHeader = getPluginHeader(pluginName);
-		let jsImplementation;
-		const loadPluginImplementation = async () => {
-			if (!jsImplementation && platform in jsImplementations) jsImplementation = typeof jsImplementations[platform] === "function" ? jsImplementation = await jsImplementations[platform]() : jsImplementation = jsImplementations[platform];
-			else if (capCustomPlatform !== null && !jsImplementation && "web" in jsImplementations) jsImplementation = typeof jsImplementations["web"] === "function" ? jsImplementation = await jsImplementations["web"]() : jsImplementation = jsImplementations["web"];
-			return jsImplementation;
-		};
-		const createPluginMethod = (impl, prop) => {
-			var _a, _b;
-			if (pluginHeader) {
-				const methodHeader = pluginHeader === null || pluginHeader === void 0 ? void 0 : pluginHeader.methods.find((m) => prop === m.name);
-				if (methodHeader) {
-					if (methodHeader.rtype === "promise") return (options) => cap.nativePromise(pluginName, prop.toString(), options);
-					else return (options, callback) => cap.nativeCallback(pluginName, prop.toString(), options, callback);
-				} else if (impl) return (_a = impl[prop]) === null || _a === void 0 ? void 0 : _a.bind(impl);
-			} else if (impl) return (_b = impl[prop]) === null || _b === void 0 ? void 0 : _b.bind(impl);
-			else throw new CapacitorException(`"${pluginName}" plugin is not implemented on ${platform}`, ExceptionCode.Unimplemented);
-		};
-		const createPluginMethodWrapper = (prop) => {
-			let remove;
-			const wrapper = (...args) => {
-				const p = loadPluginImplementation().then((impl) => {
-					const fn = createPluginMethod(impl, prop);
-					if (fn) {
-						const p = fn(...args);
-						remove = p === null || p === void 0 ? void 0 : p.remove;
-						return p;
-					} else throw new CapacitorException(`"${pluginName}.${prop}()" is not implemented on ${platform}`, ExceptionCode.Unimplemented);
-				});
-				if (prop === "addListener") p.remove = async () => remove();
-				return p;
-			};
-			wrapper.toString = () => `${prop.toString()}() { [capacitor code] }`;
-			Object.defineProperty(wrapper, "name", {
-				value: prop,
-				writable: false,
-				configurable: false
-			});
-			return wrapper;
-		};
-		const addListener = createPluginMethodWrapper("addListener");
-		const removeListener = createPluginMethodWrapper("removeListener");
-		const addListenerNative = (eventName, callback) => {
-			const call = addListener({ eventName }, callback).then((callbackId) => callbackId);
-			const remove = async () => {
-				const callbackId = await call;
-				await removeListener({
-					eventName,
-					callbackId
-				});
-			};
-			const p = new Promise((resolve) => call.then(() => resolve({ remove })));
-			p.remove = async () => {
-				console.warn(`Using addListener() without 'await' is deprecated.`);
-				await remove();
-			};
-			return p;
-		};
-		const proxy = new Proxy({}, { get(_, prop) {
-			switch (prop) {
-				case "$$typeof": return;
-				case "toJSON": return () => ({});
-				case "addListener": return pluginHeader ? addListenerNative : addListener;
-				case "removeListener": return removeListener;
-				default: return createPluginMethodWrapper(prop);
-			}
-		} });
-		Plugins[pluginName] = proxy;
-		registeredPlugins.set(pluginName, {
-			name: pluginName,
-			proxy,
-			platforms: /* @__PURE__ */ new Set([...Object.keys(jsImplementations), ...pluginHeader ? [platform] : []])
-		});
-		return proxy;
-	};
-	if (!cap.convertFileSrc) cap.convertFileSrc = (filePath) => filePath;
-	cap.getPlatform = getPlatform;
-	cap.handleError = handleError;
-	cap.isNativePlatform = isNativePlatform;
-	cap.isPluginAvailable = isPluginAvailable;
-	cap.registerPlugin = registerPlugin;
-	cap.Exception = CapacitorException;
-	cap.DEBUG = !!cap.DEBUG;
-	cap.isLoggingEnabled = !!cap.isLoggingEnabled;
-	return cap;
-};
-var initCapacitorGlobal = (win) => win.Capacitor = createCapacitor(win);
-var Capacitor = /*#__PURE__*/ initCapacitorGlobal(typeof globalThis !== "undefined" ? globalThis : typeof self !== "undefined" ? self : typeof window !== "undefined" ? window : typeof global !== "undefined" ? global : {});
-var registerPlugin = Capacitor.registerPlugin;
-/**
-* Base class web plugins should extend.
-*/
-var WebPlugin = class {
-	constructor() {
-		this.listeners = {};
-		this.retainedEventArguments = {};
-		this.windowListeners = {};
-	}
-	addListener(eventName, listenerFunc) {
-		let firstListener = false;
-		if (!this.listeners[eventName]) {
-			this.listeners[eventName] = [];
-			firstListener = true;
-		}
-		this.listeners[eventName].push(listenerFunc);
-		const windowListener = this.windowListeners[eventName];
-		if (windowListener && !windowListener.registered) this.addWindowListener(windowListener);
-		if (firstListener) this.sendRetainedArgumentsForEvent(eventName);
-		const remove = async () => this.removeListener(eventName, listenerFunc);
-		return Promise.resolve({ remove });
-	}
-	async removeAllListeners() {
-		this.listeners = {};
-		for (const listener in this.windowListeners) this.removeWindowListener(this.windowListeners[listener]);
-		this.windowListeners = {};
-	}
-	notifyListeners(eventName, data, retainUntilConsumed) {
-		const listeners = this.listeners[eventName];
-		if (!listeners) {
-			if (retainUntilConsumed) {
-				let args = this.retainedEventArguments[eventName];
-				if (!args) args = [];
-				args.push(data);
-				this.retainedEventArguments[eventName] = args;
-			}
-			return;
-		}
-		listeners.forEach((listener) => listener(data));
-	}
-	hasListeners(eventName) {
-		var _a;
-		return !!((_a = this.listeners[eventName]) === null || _a === void 0 ? void 0 : _a.length);
-	}
-	registerWindowListener(windowEventName, pluginEventName) {
-		this.windowListeners[pluginEventName] = {
-			registered: false,
-			windowEventName,
-			pluginEventName,
-			handler: (event) => {
-				this.notifyListeners(pluginEventName, event);
-			}
-		};
-	}
-	unimplemented(msg = "not implemented") {
-		return new Capacitor.Exception(msg, ExceptionCode.Unimplemented);
-	}
-	unavailable(msg = "not available") {
-		return new Capacitor.Exception(msg, ExceptionCode.Unavailable);
-	}
-	async removeListener(eventName, listenerFunc) {
-		const listeners = this.listeners[eventName];
-		if (!listeners) return;
-		const index = listeners.indexOf(listenerFunc);
-		if (index !== -1) this.listeners[eventName].splice(index, 1);
-		if (!this.listeners[eventName].length) this.removeWindowListener(this.windowListeners[eventName]);
-	}
-	addWindowListener(handle) {
-		window.addEventListener(handle.windowEventName, handle.handler);
-		handle.registered = true;
-	}
-	removeWindowListener(handle) {
-		if (!handle) return;
-		window.removeEventListener(handle.windowEventName, handle.handler);
-		handle.registered = false;
-	}
-	sendRetainedArgumentsForEvent(eventName) {
-		const args = this.retainedEventArguments[eventName];
-		if (!args) return;
-		delete this.retainedEventArguments[eventName];
-		args.forEach((arg) => {
-			this.notifyListeners(eventName, arg);
-		});
-	}
-};
-/******** END WEB VIEW PLUGIN ********/
-/******** COOKIES PLUGIN ********/
-/**
-* Safely web encode a string value (inspired by js-cookie)
-* @param str The string value to encode
-*/
-var encode = (str) => encodeURIComponent(str).replace(/%(2[346B]|5E|60|7C)/g, decodeURIComponent).replace(/[()]/g, escape);
-/**
-* Safely web decode a string value (inspired by js-cookie)
-* @param str The string value to decode
-*/
-var decode = (str) => str.replace(/(%[\dA-F]{2})+/gi, decodeURIComponent);
-var CapacitorCookiesPluginWeb = class extends WebPlugin {
-	async getCookies() {
-		const cookies = document.cookie;
-		const cookieMap = {};
-		cookies.split(";").forEach((cookie) => {
-			if (cookie.length <= 0) return;
-			let [key, value] = cookie.replace(/=/, "CAP_COOKIE").split("CAP_COOKIE");
-			key = decode(key).trim();
-			value = decode(value).trim();
-			cookieMap[key] = value;
-		});
-		return cookieMap;
-	}
-	async setCookie(options) {
-		try {
-			const encodedKey = encode(options.key);
-			const encodedValue = encode(options.value);
-			const expires = options.expires ? `; expires=${options.expires.replace("expires=", "")}` : "";
-			const path = (options.path || "/").replace("path=", "");
-			const domain = options.url != null && options.url.length > 0 ? `domain=${options.url}` : "";
-			document.cookie = `${encodedKey}=${encodedValue || ""}${expires}; path=${path}; ${domain};`;
-		} catch (error) {
-			return Promise.reject(error);
-		}
-	}
-	async deleteCookie(options) {
-		try {
-			document.cookie = `${options.key}=; Max-Age=0`;
-		} catch (error) {
-			return Promise.reject(error);
-		}
-	}
-	async clearCookies() {
-		try {
-			const cookies = document.cookie.split(";") || [];
-			for (const cookie of cookies) document.cookie = cookie.replace(/^ +/, "").replace(/=.*/, `=;expires=${(/* @__PURE__ */ new Date()).toUTCString()};path=/`);
-		} catch (error) {
-			return Promise.reject(error);
-		}
-	}
-	async clearAllCookies() {
-		try {
-			await this.clearCookies();
-		} catch (error) {
-			return Promise.reject(error);
-		}
-	}
-};
-registerPlugin("CapacitorCookies", { web: () => new CapacitorCookiesPluginWeb() });
-/**
-* Read in a Blob value and return it as a base64 string
-* @param blob The blob value to convert to a base64 string
-*/
-var readBlobAsBase64 = async (blob) => new Promise((resolve, reject) => {
-	const reader = new FileReader();
-	reader.onload = () => {
-		const base64String = reader.result;
-		resolve(base64String.indexOf(",") >= 0 ? base64String.split(",")[1] : base64String);
-	};
-	reader.onerror = (error) => reject(error);
-	reader.readAsDataURL(blob);
-});
-/**
-* Normalize an HttpHeaders map by lowercasing all of the values
-* @param headers The HttpHeaders object to normalize
-*/
-var normalizeHttpHeaders = (headers = {}) => {
-	const originalKeys = Object.keys(headers);
-	return Object.keys(headers).map((k) => k.toLocaleLowerCase()).reduce((acc, key, index) => {
-		acc[key] = headers[originalKeys[index]];
-		return acc;
-	}, {});
-};
-/**
-* Builds a string of url parameters that
-* @param params A map of url parameters
-* @param shouldEncode true if you should encodeURIComponent() the values (true by default)
-*/
-var buildUrlParams = (params, shouldEncode = true) => {
-	if (!params) return null;
-	return Object.entries(params).reduce((accumulator, entry) => {
-		const [key, value] = entry;
-		let encodedValue;
-		let item;
-		if (Array.isArray(value)) {
-			item = "";
-			value.forEach((str) => {
-				encodedValue = shouldEncode ? encodeURIComponent(str) : str;
-				item += `${key}=${encodedValue}&`;
-			});
-			item.slice(0, -1);
-		} else {
-			encodedValue = shouldEncode ? encodeURIComponent(value) : value;
-			item = `${key}=${encodedValue}`;
-		}
-		return `${accumulator}&${item}`;
-	}, "").substr(1);
-};
-/**
-* Build the RequestInit object based on the options passed into the initial request
-* @param options The Http plugin options
-* @param extra Any extra RequestInit values
-*/
-var buildRequestInit = (options, extra = {}) => {
-	const output = Object.assign({
-		method: options.method || "GET",
-		headers: options.headers
-	}, extra);
-	const type = normalizeHttpHeaders(options.headers)["content-type"] || "";
-	if (typeof options.data === "string") output.body = options.data;
-	else if (type.includes("application/x-www-form-urlencoded")) {
-		const params = new URLSearchParams();
-		for (const [key, value] of Object.entries(options.data || {})) params.set(key, value);
-		output.body = params.toString();
-	} else if (type.includes("multipart/form-data") || options.data instanceof FormData) {
-		const form = new FormData();
-		if (options.data instanceof FormData) options.data.forEach((value, key) => {
-			form.append(key, value);
-		});
-		else for (const key of Object.keys(options.data)) form.append(key, options.data[key]);
-		output.body = form;
-		const headers = new Headers(output.headers);
-		headers.delete("content-type");
-		output.headers = headers;
-	} else if (type.includes("application/json") || typeof options.data === "object") output.body = JSON.stringify(options.data);
-	return output;
-};
-var CapacitorHttpPluginWeb = class extends WebPlugin {
-	/**
-	* Perform an Http request given a set of options
-	* @param options Options to build the HTTP request
-	*/
-	async request(options) {
-		const requestInit = buildRequestInit(options, options.webFetchExtra);
-		const urlParams = buildUrlParams(options.params, options.shouldEncodeUrlParams);
-		const url = urlParams ? `${options.url}?${urlParams}` : options.url;
-		const response = await fetch(url, requestInit);
-		const contentType = response.headers.get("content-type") || "";
-		let { responseType = "text" } = response.ok ? options : {};
-		if (contentType.includes("application/json")) responseType = "json";
-		let data;
-		let blob;
-		switch (responseType) {
-			case "arraybuffer":
-			case "blob":
-				blob = await response.blob();
-				data = await readBlobAsBase64(blob);
-				break;
-			case "json":
-				data = await response.json();
-				break;
-			default: data = await response.text();
-		}
-		const headers = {};
-		response.headers.forEach((value, key) => {
-			headers[key] = value;
-		});
-		return {
-			data,
-			headers,
-			status: response.status,
-			url: response.url
-		};
-	}
-	/**
-	* Perform an Http GET request given a set of options
-	* @param options Options to build the HTTP request
-	*/
-	async get(options) {
-		return this.request(Object.assign(Object.assign({}, options), { method: "GET" }));
-	}
-	/**
-	* Perform an Http POST request given a set of options
-	* @param options Options to build the HTTP request
-	*/
-	async post(options) {
-		return this.request(Object.assign(Object.assign({}, options), { method: "POST" }));
-	}
-	/**
-	* Perform an Http PUT request given a set of options
-	* @param options Options to build the HTTP request
-	*/
-	async put(options) {
-		return this.request(Object.assign(Object.assign({}, options), { method: "PUT" }));
-	}
-	/**
-	* Perform an Http PATCH request given a set of options
-	* @param options Options to build the HTTP request
-	*/
-	async patch(options) {
-		return this.request(Object.assign(Object.assign({}, options), { method: "PATCH" }));
-	}
-	/**
-	* Perform an Http DELETE request given a set of options
-	* @param options Options to build the HTTP request
-	*/
-	async delete(options) {
-		return this.request(Object.assign(Object.assign({}, options), { method: "DELETE" }));
-	}
-};
-registerPlugin("CapacitorHttp", { web: () => new CapacitorHttpPluginWeb() });
-/******** END HTTP PLUGIN ********/
-/******** SYSTEM BARS PLUGIN ********/
-/**
-* Available status bar styles.
-*/
-var SystemBarsStyle;
-(function(SystemBarsStyle) {
-	/**
-	* Light system bar content on a dark background.
-	*
-	* @since 8.0.0
-	*/
-	SystemBarsStyle["Dark"] = "DARK";
-	/**
-	* For dark system bar content on a light background.
-	*
-	* @since 8.0.0
-	*/
-	SystemBarsStyle["Light"] = "LIGHT";
-	/**
-	* The style is based on the device appearance or the underlying content.
-	* If the device is using Dark mode, the system bars content will be light.
-	* If the device is using Light mode, the system bars content will be dark.
-	*
-	* @since 8.0.0
-	*/
-	SystemBarsStyle["Default"] = "DEFAULT";
-})(SystemBarsStyle || (SystemBarsStyle = {}));
-/**
-* Available system bar types.
-*/
-var SystemBarType;
-(function(SystemBarType) {
-	/**
-	* The top status bar on both Android and iOS.
-	*
-	* @since 8.0.0
-	*/
-	SystemBarType["StatusBar"] = "StatusBar";
-	/**
-	* The navigation bar (or gesture bar on iOS) on both Android and iOS.
-	*
-	* @since 8.0.0
-	*/
-	SystemBarType["NavigationBar"] = "NavigationBar";
-})(SystemBarType || (SystemBarType = {}));
-var SystemBarsPluginWeb = class extends WebPlugin {
-	async setStyle() {
-		this.unavailable("not available for web");
-	}
-	async setAnimation() {
-		this.unavailable("not available for web");
-	}
-	async show() {
-		this.unavailable("not available for web");
-	}
-	async hide() {
-		this.unavailable("not available for web");
-	}
-};
-registerPlugin("SystemBars", { web: () => new SystemBarsPluginWeb() });
-// src/lib/nativeBridge.ts
-var NativePlugin = registerPlugin("SakinaNotifications");
-function isCapacitorAndroid() {
-	try {
-		if (Capacitor.isNativePlatform() && Capacitor.getPlatform() === "android") return true;
-		return typeof window !== "undefined" && Boolean(window.SakinaAndroid);
-	} catch {
-		return typeof window !== "undefined" && Boolean(window.SakinaAndroid);
-	}
-}
-function isAndroidNativeApp() {
-	if (typeof window === "undefined") return false;
-	return Boolean(isCapacitorAndroid() || window.SakinaAndroid?.scheduleNotificationsV2 || window.SakinaAndroid?.schedulePrayersJson);
-}
-async function getNativeNotificationStatus(fallbackScheduledCount = 0) {
-	const timezone = getCurrentTimezone();
-	if (isCapacitorAndroid()) try {
-		const status = await NativePlugin.getStatus();
-		return {
-			platform: "android-capacitor",
-			isNativeAndroid: true,
-			sdkInt: status.sdkInt ?? 34,
-			notificationsGranted: Boolean(status.notificationsGranted),
-			exactAlarmsGranted: Boolean(status.exactAlarmsGranted),
-			batteryOptimizationIgnored: Boolean(status.batteryOptimizationIgnored),
-			channelsReady: status.channelsReady !== false,
-			scheduledCount: status.scheduledCount ?? fallbackScheduledCount,
-			lastSyncAt: status.lastSyncAt ?? Date.now(),
-			timezone: status.timezone || timezone
-		};
-	} catch {}
-	if (typeof window !== "undefined" && window.SakinaAndroid) {
-		const b = window.SakinaAndroid;
-		return {
-			platform: "android-webview",
-			isNativeAndroid: true,
-			sdkInt: b.getAndroidSdkInt?.() ?? 34,
-			notificationsGranted: b.areNotificationsEnabled?.() ?? true,
-			exactAlarmsGranted: b.canScheduleExactAlarms?.() ?? true,
-			batteryOptimizationIgnored: b.isBatteryOptimizationIgnored?.() ?? false,
-			channelsReady: true,
-			scheduledCount: b.getScheduledAlarmCount?.() ?? fallbackScheduledCount,
-			lastSyncAt: Date.now(),
-			timezone
-		};
-	}
-	return {
-		platform: "web",
-		isNativeAndroid: false,
-		sdkInt: 0,
-		notificationsGranted: typeof window !== "undefined" && "Notification" in window ? Notification.permission === "granted" : false,
-		exactAlarmsGranted: false,
-		batteryOptimizationIgnored: false,
-		channelsReady: false,
-		scheduledCount: fallbackScheduledCount,
-		lastSyncAt: Date.now(),
-		timezone
-	};
-}
-async function requestNativeNotificationPermissions() {
-	if (isCapacitorAndroid()) try {
-		return await NativePlugin.requestPermissions();
-	} catch {}
-	if (typeof window !== "undefined" && window.SakinaAndroid?.requestNotificationPermission) {
-		window.SakinaAndroid.requestNotificationPermission();
-		return {
-			notificationsGranted: window.SakinaAndroid.areNotificationsEnabled?.() ?? true,
-			exactAlarmsGranted: window.SakinaAndroid.canScheduleExactAlarms?.() ?? false
-		};
-	}
-	if (typeof window !== "undefined" && "Notification" in window) return {
-		notificationsGranted: (Notification.permission === "granted" ? "granted" : await Notification.requestPermission()) === "granted",
-		exactAlarmsGranted: false
-	};
-	return {
-		notificationsGranted: false,
-		exactAlarmsGranted: false
-	};
-}
-async function openNativeExactAlarmSettings() {
-	if (isCapacitorAndroid()) try {
-		await NativePlugin.openExactAlarmSettings();
-		return true;
-	} catch {
-		return false;
-	}
-	if (typeof window !== "undefined" && window.SakinaAndroid?.openExactAlarmSettings) {
-		window.SakinaAndroid.openExactAlarmSettings();
-		return true;
-	}
-	return false;
-}
-async function openNativeBatterySettings() {
-	if (isCapacitorAndroid()) try {
-		await NativePlugin.openBatteryOptimizationSettings();
-		return true;
-	} catch {
-		return false;
-	}
-	if (typeof window !== "undefined" && window.SakinaAndroid?.openBatteryOptimizationSettings) {
-		window.SakinaAndroid.openBatteryOptimizationSettings();
-		return true;
-	}
-	return false;
-}
-async function openNativeChannelSettings(channelId) {
-	if (isCapacitorAndroid()) try {
-		await NativePlugin.openNotificationChannelSettings({ channelId });
-		return true;
-	} catch {
-		return false;
-	}
-	if (typeof window !== "undefined" && window.SakinaAndroid?.openNotificationSettings) {
-		window.SakinaAndroid.openNotificationSettings(channelId);
-		return true;
-	}
-	return false;
-}
-async function cacheAdhanAudioNatively(adhanId, url) {
-	if (isCapacitorAndroid()) try {
-		const res = await NativePlugin.cacheAdhanAudio({
-			adhanId,
-			url
-		});
-		return Boolean(res.cached);
-	} catch {
-		return false;
-	}
-	if (typeof window !== "undefined" && window.SakinaAndroid?.cacheAdhanAudio) {
-		window.SakinaAndroid.cacheAdhanAudio(adhanId, url);
-		return true;
-	}
-	return false;
-}
-function syncNativeAndroidAlarms(alerts) {
-	if (typeof window === "undefined" || !window.SakinaAndroid?.schedulePrayersJson) return false;
-	try {
-		window.SakinaAndroid.schedulePrayersJson(JSON.stringify(alerts));
-		return true;
-	} catch (err) {
-		console.warn("Android native alarm sync failed:", err);
-		return false;
-	}
-}
-async function syncNativeNotificationScheduleV2(prefs, alerts, prayerConfig) {
-	const settingsJson = JSON.stringify(prefs);
-	const alertsJson = JSON.stringify(alerts);
-	const prayerConfigJson = JSON.stringify(prayerConfig);
-	if (isCapacitorAndroid()) try {
-		await NativePlugin.saveSettingsAndSchedule({
-			settingsJson,
-			alertsJson,
-			prayerConfigJson
-		});
-		return true;
-	} catch (err) {
-		console.warn("Capacitor SakinaNotifications schedule failed:", err);
-	}
-	if (typeof window !== "undefined" && window.SakinaAndroid?.scheduleNotificationsV2) try {
-		window.SakinaAndroid.scheduleNotificationsV2(settingsJson, alertsJson, prayerConfigJson);
-		return true;
-	} catch (err) {
-		console.warn("Android V2 bridge schedule failed:", err);
-	}
-	return false;
-}
-async function triggerNativeTestNotification(payload) {
-	if (isCapacitorAndroid()) try {
-		const res = await NativePlugin.testNotification(payload);
-		return Boolean(res.ok);
-	} catch {
-		return false;
-	}
-	if (typeof window !== "undefined" && window.SakinaAndroid?.triggerTestNotification) try {
-		window.SakinaAndroid.triggerTestNotification(JSON.stringify(payload));
-		return true;
-	} catch {
-		return false;
-	}
-	return false;
-}
-function isWebPushSupported() {
-	return typeof window !== "undefined" && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
-}
-function urlBase64ToUint8Array(base64String) {
-	const base64 = (base64String + "=".repeat((4 - base64String.length % 4) % 4)).replace(/-/g, "+").replace(/_/g, "/");
-	const rawData = window.atob(base64);
-	const buffer = new ArrayBuffer(rawData.length);
-	const outputArray = new Uint8Array(buffer);
-	for (let i = 0; i < rawData.length; ++i) outputArray[i] = rawData.charCodeAt(i);
-	return outputArray;
-}
-function uint8ArrayToBase64Url(buf) {
-	if (!buf) return "";
-	const bytes = new Uint8Array(buf);
-	let binary = "";
-	for (let i = 0; i < bytes.byteLength; i++) binary += String.fromCharCode(bytes[i]);
-	return window.btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-}
-async function fetchVapidPublicKey() {
-	const res = await fetch("/api/push/vapid-public-key", { cache: "no-store" });
-	if (!res.ok) throw new Error("تعذر جلب مفتاح الإشعارات من الخادم");
-	const data = await res.json();
-	if (!data.publicKey) throw new Error("مفتاح الإشعارات غير متوفر حالياً");
-	return data.publicKey;
-}
-function buildPushScheduleConfig(profile) {
-	let ianaTimeZone = "UTC";
-	try {
-		ianaTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-	} catch {
-		ianaTimeZone = "UTC";
-	}
-	return {
-		city: profile.city,
-		latitude: profile.latitude,
-		longitude: profile.longitude,
-		madhhab: profile.madhhab,
-		calcMethod: profile.calcMethod,
-		prayerOffsets: profile.prayerOffsets ?? {},
-		prayerAdhans: profile.prayerAdhans ?? {},
-		prayerNotifyModes: profile.prayerNotifyModes ?? {},
-		smartPrayerRemindersEnabled: profile.smartPrayerRemindersEnabled !== false,
-		prePrayerReminderMinutes: profile.prePrayerReminderMinutes ?? 10,
-		morningAdhkarEnabled: Boolean(profile.morningAdhkarEnabled),
-		eveningAdhkarEnabled: Boolean(profile.eveningAdhkarEnabled),
-		morningAdhkarTime: profile.morningAdhkarTime ?? "06:30",
-		eveningAdhkarTime: profile.eveningAdhkarTime ?? "17:00",
-		tasbihReminderEnabled: profile.tasbihReminderEnabled !== false,
-		tasbihReminderIntervalHours: Math.max(1, Math.min(24, Math.round(Number(profile.tasbihReminderIntervalHours ?? 3)))),
-		ianaTimeZone
-	};
-}
-async function getExistingPushSubscription() {
-	if (!isWebPushSupported()) return null;
-	try {
-		const reg = await navigator.serviceWorker.getRegistration();
-		if (!reg) return null;
-		return await reg.pushManager.getSubscription();
-	} catch {
-		return null;
-	}
-}
-async function registerPeriodicPrayerSync() {
-	if (!("serviceWorker" in navigator)) return false;
-	try {
-		const reg = await navigator.serviceWorker.ready;
-		if (reg.periodicSync && typeof reg.periodicSync.register === "function") {
-			await reg.periodicSync.register("sakina-prayer-sync", { minInterval: 9e5 });
-			return true;
-		}
-	} catch {}
-	return false;
-}
-async function enableBackgroundWebPush(profile) {
-	if (isAndroidNativeApp()) {
-		const perm = await requestNativeNotificationPermissions();
-		return {
-			subscribed: perm.notificationsGranted,
-			message: perm.notificationsGranted ? "تم تفعيل الإشعارات الأصلية على Android (AlarmManager + WorkManager)." : "يرجى السماح بصلاحية الإشعارات من إعدادات الهاتف."
-		};
-	}
-	if (!isWebPushSupported()) return {
-		subscribed: false,
-		message: "متصفحك الحالي لا يدعم إشعارات الخلفية (Web Push)."
-	};
-	const user = auth.currentUser;
-	if (!user) return {
-		subscribed: false,
-		message: "يرجى تسجيل الدخول أولاً لتفعيل إشعارات الخلفية."
-	};
-	if ((Notification.permission === "granted" ? "granted" : await Notification.requestPermission()) !== "granted") return {
-		subscribed: false,
-		message: "تم رفض صلاحية الإشعارات؛ يرجى تفعيلها من إعدادات المتصفح أو الهاتف."
-	};
-	const reg = await navigator.serviceWorker.ready;
-	const vapidPublicKey = await fetchVapidPublicKey();
-	const appServerKey = urlBase64ToUint8Array(vapidPublicKey);
-	let subscription = await reg.pushManager.getSubscription();
-	if (subscription) {
-		const currentKey = uint8ArrayToBase64Url(subscription.options?.applicationServerKey ?? null);
-		if (currentKey && currentKey !== vapidPublicKey) {
-			await subscription.unsubscribe().catch(() => {});
-			subscription = null;
-		}
-	}
-	if (!subscription) subscription = await reg.pushManager.subscribe({
-		userVisibleOnly: true,
-		applicationServerKey: appServerKey
-	});
-	const idToken = await user.getIdToken();
-	const res = await fetch("/api/push/subscribe", {
-		method: "POST",
-		headers: {
-			"Content-Type": "application/json",
-			Authorization: `Bearer ${idToken}`
-		},
-		body: JSON.stringify({
-			subscription: subscription.toJSON(),
-			config: buildPushScheduleConfig(profile)
-		})
-	});
-	if (!res.ok) return {
-		subscribed: false,
-		message: (await res.json().catch(() => ({}))).error || "تعذر حفظ اشتراك الإشعارات على الخادم."
-	};
-	await registerPeriodicPrayerSync();
-	return {
-		subscribed: true,
-		message: "تم تفعيل إشعارات الصلاة والأذكار في الخلفية بنجاح حتى عند إغلاق التطبيق."
-	};
-}
-async function syncPushScheduleWithServer(profile) {
-	if (isAndroidNativeApp()) return false;
-	if (!isWebPushSupported() || Notification.permission !== "granted") return false;
-	const user = auth.currentUser;
-	if (!user) return false;
-	try {
-		const reg = await navigator.serviceWorker.ready;
-		const vapidPublicKey = await fetchVapidPublicKey();
-		let subscription = await reg.pushManager.getSubscription();
-		if (subscription) {
-			const currentKey = uint8ArrayToBase64Url(subscription.options?.applicationServerKey ?? null);
-			if (currentKey && currentKey !== vapidPublicKey) {
-				await subscription.unsubscribe().catch(() => {});
-				subscription = null;
-			}
-		}
-		if (!subscription) {
-			subscription = await reg.pushManager.subscribe({
-				userVisibleOnly: true,
-				applicationServerKey: urlBase64ToUint8Array(vapidPublicKey)
-			});
-			await registerPeriodicPrayerSync();
-		}
-		const idToken = await user.getIdToken();
-		return (await fetch("/api/push/subscribe", {
-			method: "POST",
-			headers: {
-				"Content-Type": "application/json",
-				Authorization: `Bearer ${idToken}`
-			},
-			body: JSON.stringify({
-				subscription: subscription.toJSON(),
-				config: buildPushScheduleConfig(profile)
-			})
-		})).ok;
-	} catch {
-		return false;
-	}
-}
-async function sendBackgroundTestPush(kind = "prayer") {
-	const user = auth.currentUser;
-	if (!user) return {
-		ok: false,
-		message: "يرجى تسجيل الدخول أولاً."
-	};
-	const idToken = await user.getIdToken();
-	const res = await fetch("/api/push/test", {
-		method: "POST",
-		headers: {
-			"Content-Type": "application/json",
-			Authorization: `Bearer ${idToken}`
-		},
-		body: JSON.stringify({ kind })
-	});
-	const data = await res.json().catch(() => ({}));
-	if (!res.ok) return {
-		ok: false,
-		message: data.error || "تعذر إرسال الإشعار التجريبي."
-	};
-	return {
-		ok: true,
-		message: "تم إرسال إشعار الخلفية التجريبي إلى جهازك!"
-	};
-}
-async function syncAlertsToServiceWorker(alerts) {
-	if (!("serviceWorker" in navigator)) return;
-	try {
-		const worker = (await navigator.serviceWorker.ready).active || navigator.serviceWorker.controller;
-		if (worker) worker.postMessage({
-			type: "SYNC_LOCAL_ALERTS",
-			alerts
-		});
-	} catch {}
-}
 // src/lib/notificationScheduler.ts
 var TASBIH_REMINDER_PHRASES = [
 	"سُبْحَانَ اللَّهِ وَبِحَمْدِهِ، سُبْحَانَ اللَّهِ الْعَظِيمِ",
@@ -78057,7 +78219,8 @@ var JAFARI_VERIFIED_TAFSIR_EXCERPTS = {
 };
 // src/components/sections/QuranMushafView.tsx
 function stripArabicDiacritics(str, expandDaggerAlef = false) {
-	return (expandDaggerAlef ? str.replace(/و\u0670/g, "ا").replace(/\u0670/g, "ا") : str.replace(/\u0670/g, "")).replace(/[\u0610-\u061A\u064B-\u065F\u06D6-\u06ED\u0640\uFEFF]/g, "").replace(/[أإآٱٲٳ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه").replace(/ؤ/g, "و").replace(/ئ/g, "ي").replace(/[^\u0621-\u064A0-9a-zA-Z\s]/g, " ").replace(/\s+/g, " ").trim();
+	const normalized = (expandDaggerAlef ? str.replace(/و\u0670/g, "ا").replace(/\u0670/g, "ا") : str.replace(/\u0670/g, "")).replace(/[\u0610-\u061A\u064B-\u065F\u06D6-\u06ED\u0640\uFEFF]/g, "").replace(/[أإآٱٲٳ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه").replace(/ؤ/g, "و").replace(/ئ/g, "ي");
+	return (expandDaggerAlef ? normalized.replace(/ءا/g, "ا") : normalized).replace(/[^\u0621-\u064A0-9a-zA-Z\s]/g, " ").replace(/\s+/g, " ").trim();
 }
 /**
 * Removes the leading Basmala prefix from Ayah 1 of surahs 2..114 (except 9)
@@ -79045,10 +79208,10 @@ var QuranMushafView = () => {
 		]
 	});
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-		className: "space-y-3 sm:space-y-4",
+		className: "space-y-2 sm:space-y-3",
 		children: [
 			!immersiveMode && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-				className: "max-w-3xl mx-auto flex items-center justify-between gap-2 px-1",
+				className: "max-w-3xl mx-auto flex items-center justify-between gap-1.5 px-0.5 sm:px-1",
 				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 					type: "button",
 					onClick: () => {
@@ -79056,38 +79219,36 @@ var QuranMushafView = () => {
 						setShowFihris(true);
 					},
 					"aria-label": "فهرس السور والأجزاء والصفحات",
-					className: "group min-w-0 flex items-center gap-2.5 rounded-2xl bg-white/95 dark:bg-[#0B1914]/95 border border-stone-200/90 dark:border-emerald-900/60 px-3.5 py-2 min-h-[46px] shadow-[0_2px_10px_-4px_rgba(6,78,59,0.1)] hover:border-emerald-700/45 dark:hover:border-amber-400/45 active:scale-[0.985] transition-all cursor-pointer",
+					className: "group min-w-0 flex-1 flex items-center gap-2 rounded-2xl bg-white/95 dark:bg-[#0B1914]/95 border border-stone-200/90 dark:border-emerald-900/60 px-3 py-1.5 min-h-[42px] shadow-[0_2px_10px_-4px_rgba(6,78,59,0.1)] hover:border-emerald-700/45 dark:hover:border-amber-400/45 active:scale-[0.985] transition-all cursor-pointer",
 					children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 						className: "min-w-0 text-right",
 						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "flex items-center gap-1.5 min-w-0",
+							className: "flex items-center gap-1 min-w-0",
 							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-								className: "font-quran text-base sm:text-lg font-bold text-emerald-950 dark:text-amber-200 truncate leading-[1.6] py-0.5",
+								className: "font-quran text-base sm:text-lg font-bold text-emerald-950 dark:text-amber-200 truncate leading-[1.45]",
 								children: activeSurahName
-							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ChevronDown, { className: "w-4 h-4 text-emerald-700 dark:text-amber-300 shrink-0 transition-transform group-hover:translate-y-0.5" })]
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ChevronDown, { className: "w-3.5 h-3.5 text-emerald-700 dark:text-amber-300 shrink-0 transition-transform group-hover:translate-y-0.5" })]
 						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
-							className: "text-[11px] text-stone-500 dark:text-stone-400 tabular-nums mt-0.5 truncate",
+							className: "text-[11px] text-stone-500 dark:text-stone-400 tabular-nums truncate leading-tight",
 							children: [
-								"الجزء ",
-								ARABIC_JUZ_ORDINALS[activeJuz] || toArabicIndic(activeJuz),
-								" · ص",
-								" ",
+								"ج ",
+								toArabicIndic(activeJuz),
+								" · ص ",
 								toArabicIndic(currentPage),
 								" / ",
-								toArabicIndic(totalPages),
-								" · الفهرس"
+								toArabicIndic(totalPages)
 							]
 						})]
 					})
 				}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					className: "flex items-center gap-1.5 shrink-0",
+					className: "flex items-center gap-1 shrink-0",
 					children: [
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 							type: "button",
 							onClick: () => setShowSearchModal(true),
 							"aria-label": "البحث في القرآن الكريم",
 							title: "البحث في القرآن الكريم",
-							className: "h-11 px-3 rounded-2xl border border-emerald-700/25 dark:border-amber-400/35 bg-emerald-50/90 dark:bg-emerald-950/60 text-emerald-900 dark:text-amber-200 hover:bg-emerald-100/80 dark:hover:bg-emerald-900/60 flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 text-xs font-bold",
+							className: "h-10 px-2.5 rounded-2xl border border-emerald-700/25 dark:border-amber-400/35 bg-emerald-50/90 dark:bg-emerald-950/60 text-emerald-900 dark:text-amber-200 hover:bg-emerald-100/80 dark:hover:bg-emerald-900/60 flex items-center gap-1 transition-colors cursor-pointer shrink-0 text-xs font-bold",
 							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Search, { className: "w-4 h-4 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "بحث" })]
 						}),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
@@ -79099,7 +79260,7 @@ var QuranMushafView = () => {
 							},
 							"aria-label": isActiveSurahPlaying ? "إيقاف تلاوة السورة" : `تشغيل ${activeSurahName}`,
 							title: canPlayActiveSurah ? `${isActiveSurahPlaying ? "إيقاف" : "استماع"} بصوت ${selectedReciter.name}` : `السورة غير متوفرة بصوت ${selectedReciter.name}`,
-							className: `w-11 h-11 rounded-2xl border flex items-center justify-center transition-all cursor-pointer shrink-0 disabled:opacity-45 ${isActiveSurahPlaying ? "border-amber-400/80 bg-gradient-to-b from-[#EBD082] to-[#C89E3B] text-[#05291E] shadow-sm" : "border-stone-200/90 dark:border-emerald-900/60 bg-white/95 dark:bg-[#0B1914]/95 text-emerald-800 dark:text-amber-300 hover:bg-stone-50 dark:hover:bg-[#10241D]"}`,
+							className: `w-10 h-10 rounded-2xl border flex items-center justify-center transition-all cursor-pointer shrink-0 disabled:opacity-45 ${isActiveSurahPlaying ? "border-amber-400/80 bg-gradient-to-b from-[#EBD082] to-[#C89E3B] text-[#05291E] shadow-sm" : "border-stone-200/90 dark:border-emerald-900/60 bg-white/95 dark:bg-[#0B1914]/95 text-emerald-800 dark:text-amber-300 hover:bg-stone-50 dark:hover:bg-[#10241D]"}`,
 							children: isActiveSurahPlaying ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Pause, { className: "w-4 h-4 fill-current" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Play, { className: "w-4 h-4 fill-current" })
 						}),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
@@ -79110,7 +79271,7 @@ var QuranMushafView = () => {
 							},
 							"aria-label": "العلامات المرجعية",
 							title: "العلامات المرجعية",
-							className: "relative w-11 h-11 rounded-2xl border border-stone-200/90 dark:border-emerald-900/60 bg-white/95 dark:bg-[#0B1914]/95 text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-[#10241D] hidden sm:flex items-center justify-center transition-colors cursor-pointer shrink-0",
+							className: "relative w-10 h-10 rounded-2xl border border-stone-200/90 dark:border-emerald-900/60 bg-white/95 dark:bg-[#0B1914]/95 text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-[#10241D] hidden sm:flex items-center justify-center transition-colors cursor-pointer shrink-0",
 							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Bookmark, { className: "w-4 h-4" }), bookmarks.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 								className: "absolute -top-1 -left-1 min-w-[18px] h-[18px] px-1 rounded-full bg-emerald-700 dark:bg-amber-400 text-white dark:text-emerald-950 text-[10px] font-bold flex items-center justify-center tabular-nums",
 								children: toArabicIndic(bookmarks.length)
@@ -79119,9 +79280,9 @@ var QuranMushafView = () => {
 						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 							type: "button",
 							onClick: () => setImmersiveMode(true),
-							"aria-label": "الوضع القرائي الصافي",
+							"aria-label": "إخفاء الأشرطة لتوسيع مساحة القراءة",
 							title: "إخفاء الأشرطة للقراءة الغامرة",
-							className: "w-11 h-11 rounded-2xl border border-stone-200/90 dark:border-emerald-900/60 bg-white/95 dark:bg-[#0B1914]/95 text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-[#10241D] hidden sm:flex items-center justify-center transition-colors cursor-pointer shrink-0",
+							className: "w-10 h-10 rounded-2xl border border-stone-200/90 dark:border-emerald-900/60 bg-white/95 dark:bg-[#0B1914]/95 text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-[#10241D] flex items-center justify-center transition-colors cursor-pointer shrink-0",
 							children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Eye, { className: "w-4 h-4" })
 						}),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
@@ -79129,7 +79290,7 @@ var QuranMushafView = () => {
 							onClick: () => setShowSettingsSheet(true),
 							"aria-label": "إعدادات القراءة والمظهر",
 							title: "إعدادات القراءة والمظهر",
-							className: "w-11 h-11 rounded-2xl border border-stone-200/90 dark:border-emerald-900/60 bg-white/95 dark:bg-[#0B1914]/95 text-stone-700 dark:text-amber-300 hover:bg-stone-50 dark:hover:bg-[#10241D] flex items-center justify-center transition-colors cursor-pointer shrink-0",
+							className: "w-10 h-10 rounded-2xl border border-stone-200/90 dark:border-emerald-900/60 bg-white/95 dark:bg-[#0B1914]/95 text-stone-700 dark:text-amber-300 hover:bg-stone-50 dark:hover:bg-[#10241D] flex items-center justify-center transition-colors cursor-pointer shrink-0",
 							children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(SlidersHorizontal, { className: "w-4 h-4" })
 						})
 					]
@@ -82185,6 +82346,31 @@ var ADHKAR_DIAL_TICKS = Array.from({ length: DIAL_TICK_COUNT$1 }, (_, tickIdx) =
 function normalizeArabicSearch(text) {
 	return text.replace(/[\u064B-\u065F\u0670\u06D6-\u06ED]/g, "").replace(/[أإآٱ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه").toLowerCase().trim();
 }
+var ADHKAR_COUNTS_KEY = "sakina_adhkar_counts_v1";
+var ADHKAR_AUTO_ADVANCE_KEY = "sakina_adhkar_auto_advance_v1";
+function loadAdhkarCounts() {
+	try {
+		const raw = localStorage.getItem(ADHKAR_COUNTS_KEY);
+		if (!raw) return {};
+		const parsed = JSON.parse(raw);
+		if (!parsed || typeof parsed !== "object") return {};
+		const clean = {};
+		for (const [k, v] of Object.entries(parsed)) {
+			const n = Number(v);
+			if (Number.isFinite(n) && n >= 0) clean[k] = Math.floor(n);
+		}
+		return clean;
+	} catch {
+		return {};
+	}
+}
+function loadAdhkarAutoAdvance() {
+	try {
+		return localStorage.getItem(ADHKAR_AUTO_ADVANCE_KEY) === "true";
+	} catch {
+		return false;
+	}
+}
 var AdhkarView = () => {
 	const { profile, updateProfile, favorites, toggleFavorite, setActiveSection, testAdhkarReminder } = useApp();
 	const shouldReduceMotion = useReducedMotion();
@@ -82193,7 +82379,10 @@ var AdhkarView = () => {
 	const [hubQuery, setHubQuery] = (0, import_react.useState)("");
 	const [selectedCategory, setSelectedCategory] = (0, import_react.useState)(null);
 	const [focusedIndex, setFocusedIndex] = (0, import_react.useState)(0);
-	const [counts, setCounts] = (0, import_react.useState)({});
+	const [counts, setCounts] = (0, import_react.useState)(() => loadAdhkarCounts());
+	const [autoAdvance, setAutoAdvance] = (0, import_react.useState)(() => loadAdhkarAutoAdvance());
+	const [hapticIntensity, setHapticIntensity] = (0, import_react.useState)(() => loadHapticIntensity(profile.vibrateEnabled !== false));
+	const [hapticSupport, setHapticSupport] = (0, import_react.useState)(() => getHapticSupportStatus());
 	const audioRef = (0, import_react.useRef)(null);
 	const audioSeqRef = (0, import_react.useRef)(0);
 	const [playingId, setPlayingId] = (0, import_react.useState)(null);
@@ -82207,6 +82396,43 @@ var AdhkarView = () => {
 	const deckRef = (0, import_react.useRef)(null);
 	const completionRef = (0, import_react.useRef)(null);
 	const advanceTimerRef = (0, import_react.useRef)(null);
+	(0, import_react.useEffect)(() => {
+		try {
+			localStorage.setItem(ADHKAR_COUNTS_KEY, JSON.stringify(counts));
+		} catch {}
+	}, [counts]);
+	(0, import_react.useEffect)(() => {
+		try {
+			localStorage.setItem(ADHKAR_AUTO_ADVANCE_KEY, String(autoAdvance));
+		} catch {}
+	}, [autoAdvance]);
+	(0, import_react.useEffect)(() => {
+		let active = true;
+		resolveHapticSupportStatus().then((status) => {
+			if (active) setHapticSupport(status);
+		});
+		return () => {
+			active = false;
+		};
+	}, []);
+	const handleSelectHapticIntensity = (level) => {
+		if (!hapticSupport.supported && level !== "off") {
+			setReminderFeedback(hapticSupport.message);
+			return;
+		}
+		setHapticIntensity(level);
+		saveHapticIntensity(level);
+		const enabled = level !== "off";
+		updateProfile({ vibrateEnabled: enabled });
+		if (enabled) {
+			const ok = triggerHapticFeedback(level === "strong" ? [
+				65,
+				45,
+				90
+			] : 42, true, level);
+			setReminderFeedback(ok ? "تم تحديث شدة الاهتزاز ✓" : getHapticSupportStatus().message);
+		} else setReminderFeedback("تم إيقاف الاهتزاز.");
+	};
 	const clearAdvanceTimer = () => {
 		if (advanceTimerRef.current !== null) {
 			window.clearTimeout(advanceTimerRef.current);
@@ -82422,17 +82648,19 @@ var AdhkarView = () => {
 			[item.id]: nextCount
 		};
 		const nextCompletedCount = items.filter((it) => (updatedCounts[it.id] ?? 0) >= it.count).length;
-		triggerHapticFeedback(isJustCompleted && items.length > 0 && nextCompletedCount === items.length ? [
-			120,
-			60,
-			120,
-			60,
-			200
-		] : isJustCompleted ? [
+		const isLastInCategory = isJustCompleted && items.length > 0 && nextCompletedCount === items.length;
+		const isHapticsOn = hapticSupport.supported && profile.vibrateEnabled !== false && hapticIntensity !== "off";
+		triggerHapticFeedback(isLastInCategory ? [
 			110,
-			60,
-			170
-		] : 42, profile.vibrateEnabled !== false);
+			55,
+			110,
+			55,
+			175
+		] : isJustCompleted ? [
+			95,
+			50,
+			145
+		] : 42, isHapticsOn, hapticIntensity);
 		unlockAudioEngine();
 		if (profile.soundEnabled !== false) playSoftTasbihTone(isJustCompleted);
 		setCounts(updatedCounts);
@@ -82440,7 +82668,7 @@ var AdhkarView = () => {
 			id: item.id,
 			seq: (prev?.seq ?? 0) + 1
 		}));
-		if (isJustCompleted) {
+		if (isJustCompleted && autoAdvance) {
 			clearAdvanceTimer();
 			const nextAfterIdx = items.findIndex((candidate, cIdx) => cIdx > index && (updatedCounts[candidate.id] ?? 0) < candidate.count);
 			const nextWrapIdx = nextAfterIdx >= 0 ? nextAfterIdx : items.findIndex((candidate, cIdx) => cIdx < index && (updatedCounts[candidate.id] ?? 0) < candidate.count);
@@ -82455,7 +82683,7 @@ var AdhkarView = () => {
 	const handleDecrementItem = (item) => {
 		if ((counts[item.id] ?? 0) <= 0) return;
 		clearAdvanceTimer();
-		triggerHapticFeedback(20, profile.vibrateEnabled !== false);
+		triggerHapticFeedback(22, hapticSupport.supported && profile.vibrateEnabled !== false && hapticIntensity !== "off", hapticIntensity);
 		setCounts((prev) => ({
 			...prev,
 			[item.id]: Math.max(0, (prev[item.id] ?? 0) - 1)
@@ -82486,6 +82714,132 @@ var AdhkarView = () => {
 		} catch {}
 	};
 	const fontSizeClass = "text-xl sm:text-2xl leading-[2.25]";
+	const remindersSheet = /* @__PURE__ */ (0, import_jsx_runtime.jsx)(BottomSheet, {
+		open: showReminders,
+		onClose: () => setShowReminders(false),
+		title: "تذكير الأذكار والاهتزاز",
+		subtitle: "يعمل التذكير داخل التطبيق وفي الخلفية حسب التوقيت المحدد",
+		backLayerId: "adhkar-reminders",
+		children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+			className: "p-4 sm:p-5 space-y-4",
+			children: [
+				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "rounded-2xl border border-stone-200 dark:border-emerald-900/50 bg-stone-50/80 dark:bg-[#07110E] p-3.5 space-y-2.5",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "flex items-center justify-between gap-2 text-xs",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+							className: "inline-flex items-center gap-1.5 font-bold text-emerald-950 dark:text-amber-200",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Smartphone, { className: "w-4 h-4 text-emerald-700 dark:text-amber-300 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "شدة الاهتزاز عند كل ذكر" })]
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+							className: `text-[11px] font-medium ${hapticSupport.supported ? "text-emerald-700 dark:text-emerald-300" : "text-amber-700 dark:text-amber-300"}`,
+							children: hapticSupport.supported ? hapticSupport.source === "android" ? "اهتزاز Android" : hapticSupport.source === "ios" ? "حس لمسي iOS" : "مدعوم بالمتصفح" : "غير مدعوم"
+						})]
+					}), hapticSupport.supported ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+						className: "grid grid-cols-4 gap-1 p-1 rounded-xl bg-stone-200/70 dark:bg-[#0B1914]",
+						children: HAPTIC_INTENSITY_OPTIONS.map((opt) => {
+							const selected = hapticIntensity === opt.id;
+							return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								type: "button",
+								onClick: () => handleSelectHapticIntensity(opt.id),
+								className: `min-h-[42px] rounded-lg text-xs font-bold transition-colors cursor-pointer ${selected ? opt.id === "off" ? "bg-stone-700 text-white dark:bg-stone-600" : "bg-emerald-800 text-white dark:bg-amber-400 dark:text-emerald-950 shadow-xs" : "text-stone-700 dark:text-stone-300"}`,
+								children: opt.label
+							}, opt.id);
+						})
+					}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+						className: "text-xs leading-relaxed text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-800/40 rounded-xl px-3 py-2",
+						children: hapticSupport.message
+					})]
+				}),
+				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "rounded-2xl border border-stone-200 dark:border-emerald-900/50 bg-stone-50/80 dark:bg-[#07110E] p-3.5 flex items-center justify-between gap-3",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+						className: "text-xs sm:text-sm font-bold text-stone-900 dark:text-stone-100",
+						children: "الانتقال التلقائي للذكر التالي"
+					}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+						className: "text-[11px] text-stone-500 dark:text-stone-400 mt-0.5",
+						children: "عند إتمام عدّ الذكر الحالي ينتقل تلقائياً للذي يليه"
+					})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+						type: "checkbox",
+						"aria-label": "الانتقال التلقائي للذكر التالي",
+						checked: autoAdvance,
+						onChange: (e) => setAutoAdvance(e.target.checked),
+						className: "w-5 h-5 accent-emerald-700 cursor-pointer shrink-0"
+					})]
+				}),
+				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "grid grid-cols-1 sm:grid-cols-2 gap-3",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "rounded-2xl border border-stone-200 dark:border-emerald-900/50 bg-stone-50/80 dark:bg-[#07110E] p-3.5 flex items-center justify-between gap-3",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "space-y-1",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+								className: "text-xs sm:text-sm font-bold text-stone-900 dark:text-stone-100",
+								children: "أذكار الصباح"
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+								type: "time",
+								"aria-label": "وقت تذكير أذكار الصباح",
+								value: profile.morningAdhkarTime ?? "06:30",
+								onChange: (e) => updateProfile({ morningAdhkarTime: e.target.value }),
+								className: "min-h-[38px] text-xs bg-white dark:bg-[#0B1914] border border-stone-200 dark:border-emerald-800 rounded-lg px-2.5 py-1"
+							})]
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+							type: "checkbox",
+							"aria-label": "تفعيل تذكير أذكار الصباح",
+							checked: Boolean(profile.morningAdhkarEnabled),
+							onChange: (e) => updateProfile({ morningAdhkarEnabled: e.target.checked }),
+							className: "w-5 h-5 accent-emerald-700 cursor-pointer"
+						})]
+					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "rounded-2xl border border-stone-200 dark:border-emerald-900/50 bg-stone-50/80 dark:bg-[#07110E] p-3.5 flex items-center justify-between gap-3",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "space-y-1",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+								className: "text-xs sm:text-sm font-bold text-stone-900 dark:text-stone-100",
+								children: "أذكار المساء"
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+								type: "time",
+								"aria-label": "وقت تذكير أذكار المساء",
+								value: profile.eveningAdhkarTime ?? "17:00",
+								onChange: (e) => updateProfile({ eveningAdhkarTime: e.target.value }),
+								className: "min-h-[38px] text-xs bg-white dark:bg-[#0B1914] border border-stone-200 dark:border-emerald-800 rounded-lg px-2.5 py-1"
+							})]
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+							type: "checkbox",
+							"aria-label": "تفعيل تذكير أذكار المساء",
+							checked: Boolean(profile.eveningAdhkarEnabled),
+							onChange: (e) => updateProfile({ eveningAdhkarEnabled: e.target.checked }),
+							className: "w-5 h-5 accent-emerald-700 cursor-pointer"
+						})]
+					})]
+				}),
+				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "grid grid-cols-1 sm:grid-cols-2 gap-2",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+						type: "button",
+						onClick: async () => {
+							setReminderFeedback("");
+							await testAdhkarReminder("morning");
+							setReminderFeedback("تم إرسال تذكير أذكار الصباح الآن مع الصوت والاهتزاز.");
+						},
+						className: "btn-primary min-h-[44px] px-4 text-xs",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(BellRing, { className: "w-4 h-4 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "تجربة التذكير" })]
+					}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+						type: "button",
+						onClick: () => {
+							setShowReminders(false);
+							setActiveSection("settings");
+						},
+						className: "btn-secondary min-h-[44px] px-4 text-xs",
+						children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "إعدادات إشعارات الخلفية" })
+					})]
+				}),
+				reminderFeedback && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+					className: "text-xs font-medium text-emerald-800 dark:text-amber-300 leading-relaxed",
+					children: reminderFeedback
+				})
+			]
+		})
+	});
 	if (!selectedCategory) {
 		const recCat = recommendedCategory?.cat;
 		const recItems = recCat ? itemsByCategory.get(recCat.id) ?? [] : [];
@@ -82788,110 +83142,7 @@ var AdhkarView = () => {
 						})]
 					})]
 				}),
-				/* @__PURE__ */ (0, import_jsx_runtime.jsx)(BottomSheet, {
-					open: showReminders,
-					onClose: () => setShowReminders(false),
-					title: "تذكير الأذكار والاهتزاز",
-					subtitle: "يعمل التذكير داخل التطبيق وفي الخلفية حسب التوقيت المحدد",
-					backLayerId: "adhkar-reminders",
-					children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "p-4 sm:p-5 space-y-4",
-						children: [
-							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-								type: "button",
-								onClick: () => {
-									const next = !(profile.vibrateEnabled !== false);
-									updateProfile({ vibrateEnabled: next });
-									if (next) {
-										const ok = triggerHapticFeedback([
-											90,
-											50,
-											130
-										], true);
-										const hint = getHapticDiagnosticHint();
-										setReminderFeedback(hint ?? (ok ? "تم تفعيل الاهتزاز عند التسبيح ✓" : "تم تفعيل الاهتزاز في التطبيق."));
-									} else setReminderFeedback("تم إيقاف الاهتزاز.");
-								},
-								className: `${profile.vibrateEnabled !== false ? "btn-primary" : "btn-secondary"} w-full min-h-[44px] px-4 text-xs sm:text-sm justify-between`,
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-									className: "flex items-center gap-2",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Smartphone, { className: "w-4 h-4 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "الاهتزاز الخفيف عند كل ذِكر" })]
-								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: profile.vibrateEnabled !== false ? "مفعّل" : "متوقف" })]
-							}),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "grid grid-cols-1 sm:grid-cols-2 gap-3",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-									className: "rounded-2xl border border-stone-200 dark:border-emerald-900/50 bg-stone-50/80 dark:bg-[#07110E] p-3.5 flex items-center justify-between gap-3",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-										className: "space-y-1",
-										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-											className: "text-xs sm:text-sm font-bold text-stone-900 dark:text-stone-100",
-											children: "أذكار الصباح"
-										}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-											type: "time",
-											"aria-label": "وقت تذكير أذكار الصباح",
-											value: profile.morningAdhkarTime ?? "06:30",
-											onChange: (e) => updateProfile({ morningAdhkarTime: e.target.value }),
-											className: "min-h-[38px] text-xs bg-white dark:bg-[#0B1914] border border-stone-200 dark:border-emerald-800 rounded-lg px-2.5 py-1"
-										})]
-									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-										type: "checkbox",
-										"aria-label": "تفعيل تذكير أذكار الصباح",
-										checked: Boolean(profile.morningAdhkarEnabled),
-										onChange: (e) => updateProfile({ morningAdhkarEnabled: e.target.checked }),
-										className: "w-5 h-5 accent-emerald-700 cursor-pointer"
-									})]
-								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-									className: "rounded-2xl border border-stone-200 dark:border-emerald-900/50 bg-stone-50/80 dark:bg-[#07110E] p-3.5 flex items-center justify-between gap-3",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-										className: "space-y-1",
-										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-											className: "text-xs sm:text-sm font-bold text-stone-900 dark:text-stone-100",
-											children: "أذكار المساء"
-										}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-											type: "time",
-											"aria-label": "وقت تذكير أذكار المساء",
-											value: profile.eveningAdhkarTime ?? "17:00",
-											onChange: (e) => updateProfile({ eveningAdhkarTime: e.target.value }),
-											className: "min-h-[38px] text-xs bg-white dark:bg-[#0B1914] border border-stone-200 dark:border-emerald-800 rounded-lg px-2.5 py-1"
-										})]
-									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-										type: "checkbox",
-										"aria-label": "تفعيل تذكير أذكار المساء",
-										checked: Boolean(profile.eveningAdhkarEnabled),
-										onChange: (e) => updateProfile({ eveningAdhkarEnabled: e.target.checked }),
-										className: "w-5 h-5 accent-emerald-700 cursor-pointer"
-									})]
-								})]
-							}),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "grid grid-cols-1 sm:grid-cols-2 gap-2",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-									type: "button",
-									onClick: async () => {
-										setReminderFeedback("");
-										await testAdhkarReminder("morning");
-										setReminderFeedback("تم إرسال تذكير أذكار الصباح الآن مع الصوت والاهتزاز.");
-									},
-									className: "btn-primary min-h-[44px] px-4 text-xs",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(BellRing, { className: "w-4 h-4 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "تجربة التذكير" })]
-								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-									type: "button",
-									onClick: () => {
-										setShowReminders(false);
-										setActiveSection("settings");
-									},
-									className: "btn-secondary min-h-[44px] px-4 text-xs",
-									children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "إعدادات إشعارات الخلفية" })
-								})]
-							}),
-							reminderFeedback && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-								className: "text-xs font-medium text-emerald-800 dark:text-amber-300 leading-relaxed",
-								children: reminderFeedback
-							})
-						]
-					})
-				})
+				remindersSheet
 			]
 		});
 	}
@@ -82946,56 +83197,96 @@ var AdhkarView = () => {
 				}),
 				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 					className: "flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y select-text px-4 sm:px-7 py-3 sm:py-5 space-y-3.5",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-						className: `font-quran text-stone-900 dark:text-stone-100 ${fontSizeClass}`,
-						children: item.text
-					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "space-y-2.5 pt-3 border-t border-stone-100 dark:border-emerald-900/40",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "flex items-center justify-between gap-2",
-							children: [hasMetaDetails ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-								type: "button",
-								onClick: () => setExpandedFadlIds((prev) => ({
-									...prev,
-									[item.id]: !prev[item.id]
-								})),
-								className: "inline-flex items-center gap-1 text-xs font-medium text-emerald-800 dark:text-amber-300 hover:underline cursor-pointer min-h-[44px]",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "الفضل والمصدر" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ChevronDown, { className: `w-3.5 h-3.5 transition-transform ${isFadlOpen ? "rotate-180" : ""}` })]
-							}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-								className: "text-[11px] text-stone-400 dark:text-stone-500",
-								children: "اقرأ بهدوء واستعمل العداد الثابت بالأسفل"
+					children: [
+						isComplete && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "rounded-2xl border border-amber-400/50 bg-emerald-800/95 dark:bg-emerald-950/90 text-white px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "inline-flex items-center gap-2 text-xs sm:text-sm font-bold text-[#F5DF96]",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Check, { className: "w-4 h-4 stroke-[2.75] shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [
+									"اكتمل هذا الذكر (",
+									toArabicDigits(item.count),
+									"/",
+									toArabicDigits(item.count),
+									")"
+								] })]
 							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "flex items-center gap-1 shrink-0",
+								className: "flex items-center gap-1.5",
 								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 									type: "button",
-									onClick: () => setCardPayload({
-										kind: "dhikr",
-										badge: activeCategoryMeta?.label ?? "أذكار السكينة",
-										mainText: item.text,
-										sourceLabel: item.title,
-										subtitle: item.fadl ? item.fadl.slice(0, 72) : void 0
-									}),
-									"aria-label": "تصميم بطاقة صورة",
-									title: "تصميم بطاقة صورة",
-									className: "min-w-[44px] min-h-[44px] rounded-xl text-stone-500 dark:text-stone-400 hover:bg-stone-100 dark:hover:bg-emerald-900/40 hover:text-emerald-800 dark:hover:text-amber-300 inline-flex items-center justify-center transition-colors cursor-pointer",
-									children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Image$1, { className: "w-4 h-4" })
-								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+									onClick: () => {
+										clearAdvanceTimer();
+										setCounts((p) => ({
+											...p,
+											[item.id]: 0
+										}));
+									},
+									className: "min-h-[38px] px-3 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold text-white cursor-pointer",
+									children: "إعادة العد"
+								}), (() => {
+									const nextIdx = items.findIndex((cand, cIdx) => cIdx > safeFocusedIndex && (counts[cand.id] ?? 0) < cand.count);
+									const fallbackIdx = nextIdx >= 0 ? nextIdx : safeFocusedIndex < items.length - 1 ? safeFocusedIndex + 1 : -1;
+									if (fallbackIdx < 0) return null;
+									return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+										type: "button",
+										onClick: () => jumpToSlide(fallbackIdx),
+										className: "min-h-[38px] px-3.5 rounded-xl bg-[#D4AF37] hover:bg-[#E2C258] text-xs font-bold text-[#05291E] inline-flex items-center gap-1 cursor-pointer",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "الذكر التالي" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ArrowLeft, { className: "w-3.5 h-3.5 shrink-0" })]
+									});
+								})()]
+							})]
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+							className: `font-quran text-stone-900 dark:text-stone-100 ${fontSizeClass}`,
+							children: item.text
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "space-y-2.5 pt-3 border-t border-stone-100 dark:border-emerald-900/40",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex items-center justify-between gap-2",
+								children: [hasMetaDetails ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 									type: "button",
-									onClick: () => handleShare(item),
-									"aria-label": copiedId === item.id ? "تم النسخ" : "مشاركة الذكر",
-									title: copiedId === item.id ? "تم النسخ" : "مشاركة الذكر",
-									className: "min-w-[44px] min-h-[44px] rounded-xl text-stone-500 dark:text-stone-400 hover:bg-stone-100 dark:hover:bg-emerald-900/40 hover:text-emerald-800 dark:hover:text-amber-300 inline-flex items-center justify-center transition-colors cursor-pointer",
-									children: copiedId === item.id ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Check, { className: "w-4 h-4 text-emerald-700 dark:text-amber-300" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Share2, { className: "w-4 h-4" })
+									onClick: () => setExpandedFadlIds((prev) => ({
+										...prev,
+										[item.id]: !prev[item.id]
+									})),
+									className: "inline-flex items-center gap-1 text-xs font-medium text-emerald-800 dark:text-amber-300 hover:underline cursor-pointer min-h-[44px]",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "الفضل والمصدر" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ChevronDown, { className: `w-3.5 h-3.5 transition-transform ${isFadlOpen ? "rotate-180" : ""}` })]
+								}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+									className: "text-[11px] text-stone-400 dark:text-stone-500",
+									children: "اقرأ بهدوء واستعمل العداد الثابت بالأسفل"
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "flex items-center gap-1 shrink-0",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+										type: "button",
+										onClick: () => setCardPayload({
+											kind: "dhikr",
+											badge: activeCategoryMeta?.label ?? "أذكار السكينة",
+											mainText: item.text,
+											sourceLabel: item.title,
+											subtitle: item.fadl ? item.fadl.slice(0, 72) : void 0
+										}),
+										"aria-label": "تصميم بطاقة صورة",
+										title: "تصميم بطاقة صورة",
+										className: "min-w-[44px] min-h-[44px] rounded-xl text-stone-500 dark:text-stone-400 hover:bg-stone-100 dark:hover:bg-emerald-900/40 hover:text-emerald-800 dark:hover:text-amber-300 inline-flex items-center justify-center transition-colors cursor-pointer",
+										children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Image$1, { className: "w-4 h-4" })
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+										type: "button",
+										onClick: () => handleShare(item),
+										"aria-label": copiedId === item.id ? "تم النسخ" : "مشاركة الذكر",
+										title: copiedId === item.id ? "تم النسخ" : "مشاركة الذكر",
+										className: "min-w-[44px] min-h-[44px] rounded-xl text-stone-500 dark:text-stone-400 hover:bg-stone-100 dark:hover:bg-emerald-900/40 hover:text-emerald-800 dark:hover:text-amber-300 inline-flex items-center justify-center transition-colors cursor-pointer",
+										children: copiedId === item.id ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Check, { className: "w-4 h-4 text-emerald-700 dark:text-amber-300" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Share2, { className: "w-4 h-4" })
+									})]
+								})]
+							}), isFadlOpen && hasMetaDetails && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "rounded-xl bg-stone-50/90 dark:bg-[#07130F] px-3.5 py-2.5 text-xs sm:text-sm text-stone-600 dark:text-stone-300 leading-relaxed space-y-1",
+								children: [item.fadl && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: item.fadl }), item.source && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+									className: "text-[11px] font-medium text-emerald-800 dark:text-amber-300/90",
+									children: ["المصدر: ", item.source]
 								})]
 							})]
-						}), isFadlOpen && hasMetaDetails && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "rounded-xl bg-stone-50/90 dark:bg-[#07130F] px-3.5 py-2.5 text-xs sm:text-sm text-stone-600 dark:text-stone-300 leading-relaxed space-y-1",
-							children: [item.fadl && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: item.fadl }), item.source && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
-								className: "text-[11px] font-medium text-emerald-800 dark:text-amber-300/90",
-								children: ["المصدر: ", item.source]
-							})]
-						})]
-					})]
+						})
+					]
 				})
 			]
 		}, item.id);
@@ -83040,22 +83331,32 @@ var AdhkarView = () => {
 					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 						type: "button",
 						onClick: exitToGrid,
-						className: "btn-secondary min-h-[38px] px-2.5 text-xs shrink-0 whitespace-nowrap rounded-xl",
+						className: "btn-secondary min-h-[42px] px-3 text-xs shrink-0 whitespace-nowrap rounded-xl",
 						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ArrowRight, { className: "w-3.5 h-3.5 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "الأقسام" })]
 					}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h1", {
 						className: "text-sm sm:text-base font-bold text-emerald-950 dark:text-amber-200 truncate leading-tight",
 						children: activeCategoryMeta?.label
 					})]
-				}), items.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-					type: "button",
-					onClick: () => setShowIndexSheet(true),
-					"aria-label": "فهرس الأذكار",
-					className: "btn-secondary min-h-[38px] px-3 rounded-xl text-xs font-bold text-emerald-900 dark:text-amber-200 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0",
-					children: [
-						/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ListFilter, { className: "w-3.5 h-3.5 text-emerald-700 dark:text-amber-300 shrink-0" }),
-						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "الفهرس" }),
-						/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ChevronDown, { className: "w-3.5 h-3.5 text-stone-400 shrink-0" })
-					]
+				}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "flex items-center gap-1.5 shrink-0",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+						type: "button",
+						onClick: () => setShowReminders(true),
+						"aria-label": "إعدادات الاهتزاز والانتقال التلقائي",
+						title: "الاهتزاز والانتقال",
+						className: "btn-secondary min-h-[42px] min-w-[42px] px-2.5 rounded-xl text-emerald-800 dark:text-amber-300 inline-flex items-center justify-center shrink-0",
+						children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Smartphone, { className: "w-4 h-4 shrink-0" })
+					}), items.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+						type: "button",
+						onClick: () => setShowIndexSheet(true),
+						"aria-label": "فهرس الأذكار",
+						className: "btn-secondary min-h-[42px] px-3 rounded-xl text-xs font-bold text-emerald-900 dark:text-amber-200 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0",
+						children: [
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ListFilter, { className: "w-3.5 h-3.5 text-emerald-700 dark:text-amber-300 shrink-0" }),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "الفهرس" }),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ChevronDown, { className: "w-3.5 h-3.5 text-stone-400 shrink-0" })
+						]
+					})]
 				})]
 			}),
 			items.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
@@ -83391,6 +83692,7 @@ var AdhkarView = () => {
 					})
 				})
 			}),
+			remindersSheet,
 			/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ShareCardModal, {
 				payload: cardPayload,
 				onClose: () => setCardPayload(null)
@@ -83400,7 +83702,27 @@ var AdhkarView = () => {
 };
 // src/components/sections/TasbihView.tsx
 var TASBIH_DRAFT_KEY = "sakina_tasbih_draft_count";
+var TASBIH_COUNTS_MAP_KEY = "sakina_tasbih_counts_v1";
 var DIAL_TICK_COUNT = 33;
+function loadTasbihCountsMap() {
+	try {
+		const raw = localStorage.getItem(TASBIH_COUNTS_MAP_KEY);
+		if (raw) {
+			const parsed = JSON.parse(raw);
+			if (parsed && typeof parsed === "object") {
+				const clean = {};
+				for (const [k, v] of Object.entries(parsed)) {
+					const n = Number(v);
+					if (Number.isFinite(n) && n >= 0) clean[k] = Math.floor(n);
+				}
+				return clean;
+			}
+		}
+		const legacy = Number(localStorage.getItem(TASBIH_DRAFT_KEY) || "0");
+		if (Number.isFinite(legacy) && legacy > 0) return { subhanallah: Math.floor(legacy) };
+	} catch {}
+	return {};
+}
 var DHIKR_PRESETS = [
 	{
 		key: "subhanallah",
@@ -83457,17 +83779,13 @@ var TasbihView = () => {
 	const svgGradId = `tasbih-gold-${(0, import_react.useId)().replace(/[:]/g, "")}`;
 	const [selectedPreset, setSelectedPreset] = (0, import_react.useState)(DHIKR_PRESETS[0]);
 	const [customDhikr, setCustomDhikr] = (0, import_react.useState)("");
+	const [selectedCustomKey, setSelectedCustomKey] = (0, import_react.useState)(null);
 	const [target, setTarget] = (0, import_react.useState)(33);
 	const [sequenceMode, setSequenceMode] = (0, import_react.useState)(false);
 	const [tasbihSurahNumber, setTasbihSurahNumber] = (0, import_react.useState)(1);
-	const [count, setCount] = (0, import_react.useState)(() => {
-		try {
-			const saved = Number(localStorage.getItem(TASBIH_DRAFT_KEY) || "0");
-			return Number.isFinite(saved) && saved >= 0 ? Math.floor(saved) : 0;
-		} catch {
-			return 0;
-		}
-	});
+	const [countsByKey, setCountsByKey] = (0, import_react.useState)(() => loadTasbihCountsMap());
+	const [hapticIntensity, setHapticIntensity] = (0, import_react.useState)(() => loadHapticIntensity(profile.vibrateEnabled !== false));
+	const [hapticSupport, setHapticSupport] = (0, import_react.useState)(() => getHapticSupportStatus());
 	const [fullscreen, setFullscreen] = (0, import_react.useState)(false);
 	const [showSettingsSheet, setShowSettingsSheet] = (0, import_react.useState)(false);
 	const [showAddCustomSheet, setShowAddCustomSheet] = (0, import_react.useState)(false);
@@ -83485,23 +83803,64 @@ var TasbihView = () => {
 	const milestoneTimerRef = (0, import_react.useRef)(null);
 	const glowTimerRef = (0, import_react.useRef)(null);
 	const savedTimerRef = (0, import_react.useRef)(null);
+	(0, import_react.useEffect)(() => {
+		let active = true;
+		resolveHapticSupportStatus().then((status) => {
+			if (active) setHapticSupport(status);
+		});
+		return () => {
+			active = false;
+		};
+	}, []);
 	const customSavedDhikrs = (0, import_react.useMemo)(() => favorites.filter((f) => f.itemType === "dhikr" && f.refId.startsWith("tasbih_custom_")), [favorites]);
+	const activeKey = sequenceMode ? "after_prayer_sequence" : customDhikr.trim() ? selectedCustomKey || `custom:${customDhikr.trim().slice(0, 64)}` : selectedPreset.key;
+	const count = countsByKey[activeKey] ?? 0;
+	const setActiveCount = (updater) => {
+		setCountsByKey((prevMap) => {
+			const prevVal = prevMap[activeKey] ?? 0;
+			const nextVal = Math.max(0, Math.floor(typeof updater === "function" ? updater(prevVal) : updater));
+			if (nextVal === prevVal) return prevMap;
+			return {
+				...prevMap,
+				[activeKey]: nextVal
+			};
+		});
+	};
+	const handleSelectHapticIntensity = (level) => {
+		if (!hapticSupport.supported && level !== "off") {
+			setHapticNotice(hapticSupport.message);
+			return;
+		}
+		setHapticIntensity(level);
+		saveHapticIntensity(level);
+		const enabled = level !== "off";
+		updateProfile({ vibrateEnabled: enabled });
+		if (enabled) {
+			const ok = triggerHapticFeedback(level === "strong" ? [
+				65,
+				45,
+				90
+			] : 42, true, level);
+			setHapticNotice(ok ? "" : getHapticSupportStatus().message);
+		} else setHapticNotice("");
+	};
 	const handleSaveNewCustomDhikr = async (textToSave, targetToSave) => {
 		const trimmed = textToSave.trim().slice(0, 200);
 		if (!trimmed || savingCustomDhikr) return;
 		const safeTarget = Number.isFinite(targetToSave) && targetToSave >= 0 ? Math.floor(targetToSave) : 33;
+		const newRefId = `tasbih_custom_${Date.now()}`;
 		setSavingCustomDhikr(true);
 		try {
 			await toggleFavorite({
 				itemType: "dhikr",
-				refId: `tasbih_custom_${Date.now()}`,
+				refId: newRefId,
 				title: trimmed,
 				subtitle: String(safeTarget)
 			});
 			setSequenceMode(false);
 			setCustomDhikr(trimmed);
+			setSelectedCustomKey(newRefId);
 			setTarget(safeTarget);
-			setCount(0);
 			setNewCustomText("");
 			setNewCustomTarget(33);
 			setShowAddCustomSheet(false);
@@ -83511,9 +83870,9 @@ var TasbihView = () => {
 	};
 	(0, import_react.useEffect)(() => {
 		try {
-			localStorage.setItem(TASBIH_DRAFT_KEY, String(count));
+			localStorage.setItem(TASBIH_COUNTS_MAP_KEY, JSON.stringify(countsByKey));
 		} catch {}
-	}, [count]);
+	}, [countsByKey]);
 	(0, import_react.useEffect)(() => {
 		return () => {
 			if (milestoneTimerRef.current !== null) window.clearTimeout(milestoneTimerRef.current);
@@ -83572,7 +83931,6 @@ var TasbihView = () => {
 		};
 	}, [count]);
 	const activeText = sequenceMode ? sequenceStatus.text : customDhikr.trim() || selectedPreset.text;
-	const activeKey = sequenceMode ? "after_prayer_sequence" : customDhikr.trim() ? "custom" : selectedPreset.key;
 	const displayCount = sequenceMode ? sequenceStatus.stepCount : count;
 	const effectiveTarget = sequenceMode ? sequenceStatus.stepTarget : target;
 	const completedCycles = (0, import_react.useMemo)(() => {
@@ -83605,13 +83963,14 @@ var TasbihView = () => {
 			isMilestone = true;
 			notice = `تقبّل الله! أتممت ${toArabicDigits(next)} تسبيحة`;
 		}
+		const isHapticsOn = hapticSupport.supported && profile.vibrateEnabled !== false && hapticIntensity !== "off";
 		triggerHapticFeedback(isMilestone ? [
-			110,
-			60,
-			170
-		] : 42, profile.vibrateEnabled !== false);
+			100,
+			55,
+			150
+		] : 42, isHapticsOn, hapticIntensity);
 		unlockAudioEngine();
-		setCount(next);
+		setActiveCount(next);
 		setTapSeq((s) => s + 1);
 		if (profile.soundEnabled !== false) playSoftTasbihTone(isMilestone);
 		if (isMilestone) {
@@ -83627,20 +83986,20 @@ var TasbihView = () => {
 	};
 	const handleDecrement = () => {
 		if (count <= 0) return;
-		triggerHapticFeedback(20, profile.vibrateEnabled !== false);
-		setCount((prev) => Math.max(0, prev - 1));
+		triggerHapticFeedback(22, hapticSupport.supported && profile.vibrateEnabled !== false && hapticIntensity !== "off", hapticIntensity);
+		setActiveCount((prev) => Math.max(0, prev - 1));
 	};
 	const handleReset = () => {
 		if (count <= 0) return;
-		triggerHapticFeedback(30, profile.vibrateEnabled !== false);
-		setCount(0);
+		triggerHapticFeedback(30, hapticSupport.supported && profile.vibrateEnabled !== false && hapticIntensity !== "off", hapticIntensity);
+		setActiveCount(0);
 		setMilestoneNotice("");
 		setMilestoneGlow(false);
 	};
 	const handleSaveSession = async () => {
 		if (count === 0) return;
 		await addTasbihLog(activeKey, sequenceMode ? "تسبيح بعد الصلاة (٣٣+٣٣+٣٤)" : activeText, count, sequenceMode ? 100 : target || count);
-		setCount(0);
+		setActiveCount(0);
 		setSavedNotice(true);
 		if (savedTimerRef.current !== null) window.clearTimeout(savedTimerRef.current);
 		savedTimerRef.current = window.setTimeout(() => setSavedNotice(false), 2200);
@@ -83675,9 +84034,9 @@ var TasbihView = () => {
 		sequenceStatus,
 		effectiveTarget
 	]);
-	const svgSize = 264;
+	const svgSize = 284;
 	const center = svgSize / 2;
-	const radius = 112;
+	const radius = 122;
 	const circumference = 2 * Math.PI * radius;
 	const dashOffset = circumference * (1 - progress);
 	const tipAngle = progress * Math.PI * 2;
@@ -83687,8 +84046,8 @@ var TasbihView = () => {
 	const cycleDisplayCount = sequenceMode ? sequenceStatus.stepCount : effectiveTarget > 0 && count > 0 && count % effectiveTarget === 0 ? effectiveTarget : effectiveTarget > 0 ? count % effectiveTarget : count;
 	const dialTicks = (0, import_react.useMemo)(() => Array.from({ length: DIAL_TICK_COUNT }, (_, idx) => {
 		const angle = idx / DIAL_TICK_COUNT * Math.PI * 2;
-		const innerR = 123;
-		const outerR = idx % 11 === 0 ? 129 : 126.5;
+		const innerR = 133;
+		const outerR = idx % 11 === 0 ? 140 : 137;
 		return {
 			idx,
 			x1: center + innerR * Math.cos(angle),
@@ -83721,20 +84080,15 @@ var TasbihView = () => {
 								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 									type: "button",
 									onClick: () => {
-										const next = !(profile.vibrateEnabled !== false);
-										updateProfile({ vibrateEnabled: next });
-										if (next) {
-											const ok = triggerHapticFeedback([
-												90,
-												50,
-												130
-											], true);
-											setHapticNotice(ok ? "" : getHapticDiagnosticHint());
-										} else setHapticNotice("");
+										if (!hapticSupport.supported) {
+											setHapticNotice(hapticSupport.message);
+											return;
+										}
+										handleSelectHapticIntensity(hapticIntensity === "off" ? "medium" : "off");
 									},
-									"aria-label": "الاهتزاز",
-									title: "الاهتزاز",
-									className: `w-11 h-11 p-0 rounded-xl flex items-center justify-center transition-colors cursor-pointer ${profile.vibrateEnabled !== false ? "btn-primary" : fullscreen ? "bg-white/10 text-emerald-100 border border-white/15 hover:bg-white/15" : "btn-secondary"}`,
+									"aria-label": !hapticSupport.supported ? "الاهتزاز غير مدعوم على هذا الجهاز" : hapticIntensity === "off" ? "تفعيل الاهتزاز" : "إيقاف الاهتزاز",
+									title: !hapticSupport.supported ? hapticSupport.message : hapticIntensity === "off" ? "الاهتزاز متوقف" : "الاهتزاز مفعّل",
+									className: `w-11 h-11 p-0 rounded-xl flex items-center justify-center transition-colors cursor-pointer ${!hapticSupport.supported ? "bg-stone-200/70 dark:bg-emerald-950/70 text-stone-400 dark:text-stone-500 border border-stone-300/60 dark:border-emerald-900/60" : hapticIntensity !== "off" && profile.vibrateEnabled !== false ? "btn-primary" : fullscreen ? "bg-white/10 text-emerald-100 border border-white/15 hover:bg-white/15" : "btn-secondary"}`,
 									children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Smartphone, { className: "w-4 h-4" })
 								}),
 								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
@@ -83777,20 +84131,24 @@ var TasbihView = () => {
 								className: `min-h-[44px] px-3.5 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 snap-start flex items-center gap-1.5 transition-colors cursor-pointer ${fullscreen ? "bg-[#D4AF37]/20 text-[#F3D98B] border border-[#D4AF37]/40 hover:bg-[#D4AF37]/30" : "border border-dashed border-emerald-700/60 dark:border-amber-400/50 bg-emerald-50/70 dark:bg-emerald-950/50 text-emerald-900 dark:text-amber-200 hover:bg-emerald-100/80 dark:hover:bg-emerald-900/50"}`,
 								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Plus, { className: "w-3.5 h-3.5 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "ذكر خاص بك" })]
 							}),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 								type: "button",
 								onClick: () => {
 									setSequenceMode(true);
 									setCustomDhikr("");
-									setCount(0);
+									setSelectedCustomKey(null);
 								},
-								className: `min-h-[44px] px-3.5 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 snap-start transition-colors cursor-pointer ${sequenceMode ? "bg-gradient-to-b from-[#EBD082] to-[#C89E3B] text-[#05291E] shadow-xs" : fullscreen ? "bg-white/10 text-emerald-100 border border-white/15 hover:bg-white/15" : "surface-card text-emerald-900 dark:text-amber-200 hover:border-emerald-700/50"}`,
-								children: "تسبيح ٣٣+٣٣+٣٤"
+								className: `min-h-[44px] px-3.5 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 snap-start flex items-center gap-1.5 transition-colors cursor-pointer ${sequenceMode ? "bg-gradient-to-b from-[#EBD082] to-[#C89E3B] text-[#05291E] shadow-xs" : fullscreen ? "bg-white/10 text-emerald-100 border border-white/15 hover:bg-white/15" : "surface-card text-emerald-900 dark:text-amber-200 hover:border-emerald-700/50"}`,
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "تسبيح ٣٣+٣٣+٣٤" }), (countsByKey["after_prayer_sequence"] ?? 0) > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+									className: "text-[11px] font-bold tabular-nums opacity-80",
+									children: ["· ", toArabicDigits(countsByKey["after_prayer_sequence"])]
+								})]
 							}),
 							customSavedDhikrs.map((fav) => {
 								const parsedTarget = Number(fav.subtitle);
 								const hasTarget = Number.isFinite(parsedTarget) && parsedTarget >= 0;
-								const active = !sequenceMode && customDhikr.trim() === fav.title;
+								const favCount = countsByKey[fav.refId] ?? 0;
+								const active = !sequenceMode && (selectedCustomKey === fav.refId || customDhikr.trim() === fav.title);
 								return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 									className: `min-h-[44px] rounded-xl flex items-center whitespace-nowrap shrink-0 snap-start transition-colors overflow-hidden ${active ? "bg-gradient-to-b from-[#09644C] to-[#054131] text-white dark:from-[#EBD082] dark:to-[#C89E3B] dark:text-[#05291E] shadow-xs" : fullscreen ? "bg-white/10 text-emerald-100 border border-white/15" : "surface-card text-emerald-950 dark:text-amber-200 hover:border-emerald-700/50"}`,
 									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
@@ -83798,21 +84156,24 @@ var TasbihView = () => {
 										onClick: () => {
 											setSequenceMode(false);
 											setCustomDhikr(fav.title);
+											setSelectedCustomKey(fav.refId);
 											if (hasTarget) setTarget(parsedTarget);
-											setCount(0);
 										},
 										className: "min-h-[44px] pr-3.5 pl-2 text-xs font-semibold flex items-center gap-1.5 cursor-pointer",
 										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 											className: "max-w-[160px] truncate",
 											children: fav.title
-										}), hasTarget && parsedTarget > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+										}), favCount > 0 ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+											className: "text-[11px] font-bold tabular-nums opacity-90",
+											children: ["· ", toArabicDigits(favCount)]
+										}) : hasTarget && parsedTarget > 0 ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
 											className: `text-[11px] tabular-nums opacity-80 ${active ? "" : "text-emerald-700 dark:text-amber-300"}`,
 											children: [
 												"(",
 												toArabicDigits(parsedTarget),
 												")"
 											]
-										})]
+										}) : null]
 									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 										type: "button",
 										onClick: () => void toggleFavorite({
@@ -83830,15 +84191,20 @@ var TasbihView = () => {
 							}),
 							DHIKR_PRESETS.map((preset) => {
 								const active = !sequenceMode && !customDhikr.trim() && selectedPreset.key === preset.key;
-								return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								const presetCount = countsByKey[preset.key] ?? 0;
+								return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 									type: "button",
 									onClick: () => {
 										setSequenceMode(false);
 										setSelectedPreset(preset);
 										setCustomDhikr("");
+										setSelectedCustomKey(null);
 									},
-									className: `min-h-[44px] px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 snap-start transition-colors cursor-pointer ${active ? "bg-gradient-to-b from-[#09644C] to-[#054131] text-white dark:from-[#EBD082] dark:to-[#C89E3B] dark:text-[#05291E] shadow-xs" : fullscreen ? "bg-white/10 text-emerald-100 border border-white/15 hover:bg-white/15" : "surface-card text-stone-700 dark:text-stone-200 hover:border-emerald-700/50"}`,
-									children: preset.text
+									className: `min-h-[44px] px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 snap-start flex items-center gap-1.5 transition-colors cursor-pointer ${active ? "bg-gradient-to-b from-[#09644C] to-[#054131] text-white dark:from-[#EBD082] dark:to-[#C89E3B] dark:text-[#05291E] shadow-xs" : fullscreen ? "bg-white/10 text-emerald-100 border border-white/15 hover:bg-white/15" : "surface-card text-stone-700 dark:text-stone-200 hover:border-emerald-700/50"}`,
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: preset.text }), presetCount > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+										className: `text-[11px] font-bold tabular-nums ${active ? "opacity-90" : "text-emerald-700 dark:text-amber-300"}`,
+										children: ["· ", toArabicDigits(presetCount)]
+									})]
 								}, preset.key);
 							})
 						]
@@ -83915,7 +84281,7 @@ var TasbihView = () => {
 									]
 								},
 								"aria-label": `تسبيح ${activeText}: ${displayCount}`,
-								className: "relative w-[240px] h-[240px] sm:w-[272px] sm:h-[272px] rounded-full flex items-center justify-center select-none focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#D4AF37]/70 cursor-pointer",
+								className: "relative w-[262px] h-[262px] sm:w-[296px] sm:h-[296px] rounded-full flex items-center justify-center select-none focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#D4AF37]/70 cursor-pointer",
 								children: [
 									tapSeq > 0 && !shouldReduceMotion && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(motion.span, {
 										initial: {
@@ -84050,11 +84416,11 @@ var TasbihView = () => {
 														1
 													]
 												},
-												className: "relative z-10 text-5xl sm:text-6xl font-bold text-white tabular-nums tracking-tight leading-none",
+												className: "relative z-10 text-6xl sm:text-7xl font-bold text-white tabular-nums tracking-tight leading-none",
 												children: toArabicDigits(displayCount)
 											}, shouldReduceMotion ? "static" : `count-${tapSeq}`),
 											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-												className: "relative z-10 mt-2.5 text-xs font-medium text-[#F3D98B] tabular-nums px-4 text-center",
+												className: "relative z-10 mt-2.5 text-xs sm:text-sm font-semibold text-[#F3D98B] tabular-nums px-4 text-center",
 												children: sequenceMode ? `${toArabicDigits(sequenceStatus.stepCount)} من ${toArabicDigits(sequenceStatus.stepTarget)} · المرحلة ${toArabicDigits(sequenceStatus.stepIdx + 1)}/٣` : effectiveTarget > 0 ? `${toArabicDigits(cycleDisplayCount)} من ${toArabicDigits(effectiveTarget)}` : count > 0 ? "عدّ مفتوح مستمر" : "المس للتسبيح"
 											})
 										]
@@ -84133,6 +84499,36 @@ var TasbihView = () => {
 									children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(RotateCcw, { className: "w-4 h-4" })
 								})
 							]
+						}),
+						!fullscreen && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "w-full max-w-sm pt-2 border-t border-stone-200/70 dark:border-emerald-900/50 space-y-2",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex items-center justify-between gap-2 text-xs",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+									className: "inline-flex items-center gap-1.5 font-bold text-emerald-950 dark:text-amber-200",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Smartphone, { className: "w-3.5 h-3.5 text-emerald-700 dark:text-amber-300 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "شدة الاهتزاز" })]
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+									className: `text-[11px] font-medium ${hapticSupport.supported ? "text-emerald-700 dark:text-emerald-300" : "text-amber-700 dark:text-amber-300"}`,
+									children: hapticSupport.supported ? hapticSupport.source === "android" ? "اهتزاز Android" : hapticSupport.source === "ios" ? "حس لمسي iOS" : "مدعوم بالمتصفح" : "غير مدعوم على هذا الجهاز"
+								})]
+							}), hapticSupport.supported ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+								className: "grid grid-cols-4 gap-1 p-1 rounded-xl bg-stone-100 dark:bg-[#07110E]",
+								children: HAPTIC_INTENSITY_OPTIONS.map((opt) => {
+									const selected = hapticIntensity === opt.id;
+									return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+										type: "button",
+										onClick: (e) => {
+											e.stopPropagation();
+											handleSelectHapticIntensity(opt.id);
+										},
+										className: `min-h-[40px] rounded-lg text-xs font-bold transition-colors cursor-pointer ${selected ? opt.id === "off" ? "bg-stone-700 text-white dark:bg-stone-600" : "bg-emerald-800 text-white dark:bg-amber-400 dark:text-emerald-950 shadow-xs" : "text-stone-600 dark:text-stone-300 hover:text-emerald-950 dark:hover:text-amber-200"}`,
+										children: opt.label
+									}, opt.id);
+								})
+							}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+								className: "text-[11px] leading-relaxed text-amber-800 dark:text-amber-200/90 bg-amber-50/90 dark:bg-amber-950/35 border border-amber-200/80 dark:border-amber-800/40 rounded-xl px-3 py-2 text-center",
+								children: hapticSupport.message
+							})]
 						})
 					]
 				}), !fullscreen && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -84326,6 +84722,7 @@ var TasbihView = () => {
 								value: customDhikr,
 								onChange: (e) => {
 									setSequenceMode(false);
+									setSelectedCustomKey(null);
 									setCustomDhikr(e.target.value);
 								},
 								placeholder: "اكتب أي ذكر أو استغفار تريده...",
@@ -84356,7 +84753,7 @@ var TasbihView = () => {
 									onClick: () => {
 										setSequenceMode(true);
 										setCustomDhikr("");
-										setCount(0);
+										setSelectedCustomKey(null);
 										setShowSettingsSheet(false);
 									},
 									className: `w-full min-h-[44px] rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer ${sequenceMode ? "btn-gold" : "btn-secondary"}`,
@@ -84505,8 +84902,8 @@ var TasbihView = () => {
 											onClick: () => {
 												setSequenceMode(false);
 												setCustomDhikr(fav.title);
+												setSelectedCustomKey(fav.refId);
 												if (hasTarget) setTarget(parsedTarget);
-												setCount(0);
 												setShowAddCustomSheet(false);
 											},
 											className: "flex-1 min-h-[40px] text-right cursor-pointer",

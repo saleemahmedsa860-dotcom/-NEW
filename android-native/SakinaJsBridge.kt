@@ -169,34 +169,64 @@ class SakinaJsBridge(private val context: Context) {
         }
     }
 
+    private fun getVibrator(): Vibrator? {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val vm = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
+            vm?.defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+        }
+    }
+
+    @JavascriptInterface
+    fun hasVibrator(): Boolean {
+        return try {
+            getVibrator()?.hasVibrator() == true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     @JavascriptInterface
     fun vibratePattern(durationsJson: String) {
-        try {
-            val vibrator: Vibrator? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                val vm = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
-                vm?.defaultVibrator
-            } else {
-                @Suppress("DEPRECATION")
-                context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-            }
-            if (vibrator == null || !vibrator.hasVibrator()) return
+        vibrateWithIntensity(durationsJson, VibrationEffect.DEFAULT_AMPLITUDE)
+    }
+
+    @JavascriptInterface
+    fun vibrateWithIntensity(durationsJson: String, amplitude: Int): Boolean {
+        return try {
+            val vibrator = getVibrator()
+            if (vibrator == null || !vibrator.hasVibrator()) return false
 
             val array = JSONArray(durationsJson)
-            if (array.length() == 0) return
+            if (array.length() == 0) return false
 
             val timings = LongArray(array.length() + 1)
             timings[0] = 0L
             for (i in 0 until array.length()) {
                 val raw = array.optLong(i, 40L)
-                timings[i + 1] = if (i % 2 == 0) raw.coerceIn(38L, 1000L) else raw.coerceIn(30L, 1000L)
+                timings[i + 1] = if (i % 2 == 0) raw.coerceIn(15L, 1000L) else raw.coerceIn(20L, 1000L)
             }
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val resolvedAmp = if (vibrator.hasAmplitudeControl() && amplitude in 1..255) {
+                    amplitude
+                } else {
+                    VibrationEffect.DEFAULT_AMPLITUDE
+                }
+
                 val effect = if (timings.size == 2) {
-                    VibrationEffect.createOneShot(timings[1], VibrationEffect.DEFAULT_AMPLITUDE)
+                    VibrationEffect.createOneShot(timings[1], resolvedAmp)
+                } else if (resolvedAmp != VibrationEffect.DEFAULT_AMPLITUDE) {
+                    val amps = IntArray(timings.size) { idx ->
+                        if (idx > 0 && idx % 2 == 1) resolvedAmp else 0
+                    }
+                    VibrationEffect.createWaveform(timings, amps, -1)
                 } else {
                     VibrationEffect.createWaveform(timings, -1)
                 }
+
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     val attrs = VibrationAttributes.Builder()
                         .setUsage(VibrationAttributes.USAGE_TOUCH)
@@ -215,8 +245,9 @@ class SakinaJsBridge(private val context: Context) {
                 @Suppress("DEPRECATION")
                 vibrator.vibrate(timings, -1)
             }
+            true
         } catch (_: Exception) {
-            // Ignore vibration failures safely
+            false
         }
     }
 }

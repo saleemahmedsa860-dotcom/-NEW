@@ -281,10 +281,17 @@ class SakinaNotificationsPlugin : Plugin() {
     }
 
     @PluginMethod
+    fun hasVibrator(call: PluginCall) {
+        val supported = SakinaJsBridge(context).hasVibrator()
+        call.resolve(JSObject().put("supported", supported))
+    }
+
+    @PluginMethod
     fun vibratePattern(call: PluginCall) {
         val arr = call.getArray("durations")
         val json = arr?.toString() ?: "[45]"
-        SakinaJsBridge(context).vibratePattern(json)
-        call.resolve()
+        val amplitude = call.getInt("amplitude", -1) ?: -1
+        val ok = SakinaJsBridge(context).vibrateWithIntensity(json, amplitude)
+        call.resolve(JSObject().put("ok", ok))
     }
 }

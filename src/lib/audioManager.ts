@@ -1,3 +1,8 @@
+import {
+  isCapacitorAndroid,
+  queryNativeVibratorSupport,
+  triggerNativeCapacitorVibration,
+} from './nativeBridge';
 import { getOfflineAudioBlob, saveOfflineAudioBlob } from './offlineDb';
 
 export async function downloadAudioWithProgress(
@@ -204,28 +209,235 @@ function triggerIosTapticSwitch(): boolean {
   }
 }
 
-function normalizeHapticPattern(pattern: number | number[]): number | number[] {
+export type HapticIntensity = 'off' | 'light' | 'medium' | 'strong';
+
+export const HAPTIC_INTENSITY_KEY = 'sakina_haptic_intensity_v1';
+
+export const HAPTIC_INTENSITY_OPTIONS: ReadonlyArray<{
+  id: HapticIntensity;
+  label: string;
+  multiplier: number;
+  amplitude: number;
+}> = [
+  { id: 'off', label: 'إيقاف', multiplier: 0, amplitude: 0 },
+  { id: 'light', label: 'خفيف', multiplier: 0.52, amplitude: 95 },
+  { id: 'medium', label: 'متوسط', multiplier: 1, amplitude: 175 },
+  { id: 'strong', label: 'قوي', multiplier: 1.65, amplitude: 255 },
+];
+
+export interface HapticSupportStatus {
+  supported: boolean;
+  source: 'android' | 'browser' | 'ios' | 'none';
+  isIframeBlocked: boolean;
+  message: string;
+}
+
+let cachedNativeHasVibrator: boolean | null = null;
+
+function isInsideCrossOriginFrame(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.self !== window.top;
+  } catch {
+    return true;
+  }
+}
+
+export function loadHapticIntensity(legacyEnabled = true): HapticIntensity {
+  if (typeof window === 'undefined') return legacyEnabled ? 'medium' : 'off';
+  try {
+    const raw = localStorage.getItem(HAPTIC_INTENSITY_KEY);
+    if (raw === 'off' || raw === 'light' || raw === 'medium' || raw === 'strong') {
+      return raw;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return legacyEnabled ? 'medium' : 'off';
+}
+
+export function saveHapticIntensity(intensity: HapticIntensity): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(HAPTIC_INTENSITY_KEY, intensity);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function getIntensityConfig(intensity: HapticIntensity) {
+  return (
+    HAPTIC_INTENSITY_OPTIONS.find((opt) => opt.id === intensity) ?? HAPTIC_INTENSITY_OPTIONS[2]
+  );
+}
+
+export function getHapticSupportStatus(): HapticSupportStatus {
+  if (typeof window === 'undefined') {
+    return {
+      supported: false,
+      source: 'none',
+      isIframeBlocked: false,
+      message: 'الاهتزاز غير مدعوم في هذه البيئة.',
+    };
+  }
+
+  const win = window as unknown as {
+    SakinaAndroid?: {
+      hasVibrator?: () => boolean;
+      vibratePattern?: (durationsJson: string) => void;
+      vibrateWithIntensity?: (durationsJson: string, amplitude: number) => boolean;
+    };
+    Capacitor?: {
+      Plugins?: {
+        Haptics?: {
+          vibrate?: (opts?: { duration?: number }) => Promise<void> | void;
+          impact?: (opts?: { style?: 'LIGHT' | 'MEDIUM' | 'HEAVY' }) => Promise<void> | void;
+        };
+      };
+    };
+  };
+
+  if (typeof win.SakinaAndroid?.hasVibrator === 'function') {
+    try {
+      const hasHw = Boolean(win.SakinaAndroid.hasVibrator());
+      cachedNativeHasVibrator = hasHw;
+      if (!hasHw) {
+        return {
+          supported: false,
+          source: 'none',
+          isIframeBlocked: false,
+          message: 'هذا الجهاز لا يحتوي على محرك اهتزاز.',
+        };
+      }
+      return {
+        supported: true,
+        source: 'android',
+        isIframeBlocked: false,
+        message: 'اهتزاز Android الأصلي جاهز',
+      };
+    } catch {
+      // fall through
+    }
+  }
+
+  if (isCapacitorAndroid()) {
+    if (cachedNativeHasVibrator === false) {
+      return {
+        supported: false,
+        source: 'none',
+        isIframeBlocked: false,
+        message: 'هذا الجهاز لا يحتوي على محرك اهتزاز.',
+      };
+    }
+    return {
+      supported: true,
+      source: 'android',
+      isIframeBlocked: false,
+      message: 'اهتزاز Android الأصلي جاهز',
+    };
+  }
+
+  if (
+    typeof win.SakinaAndroid?.vibrateWithIntensity === 'function' ||
+    typeof win.SakinaAndroid?.vibratePattern === 'function'
+  ) {
+    return {
+      supported: true,
+      source: 'android',
+      isIframeBlocked: false,
+      message: 'اهتزاز Android الأصلي جاهز',
+    };
+  }
+
+  const inFrame = isInsideCrossOriginFrame();
+  if (inFrame) {
+    return {
+      supported: false,
+      source: 'none',
+      isIframeBlocked: true,
+      message: 'المتصفح يمنع الاهتزاز داخل نافذة المعاينة؛ افتح التطبيق مباشرة أو ثبّته على هاتفك.',
+    };
+  }
+
+  if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+    return {
+      supported: true,
+      source: 'browser',
+      isIframeBlocked: false,
+      message: 'اهتزاز المتصفح مدعوم على هذا الجهاز',
+    };
+  }
+
+  if (isIosTapticCapable()) {
+    return {
+      supported: true,
+      source: 'ios',
+      isIframeBlocked: false,
+      message: 'اهتزاز لمسي (iOS) — يتطلب تفعيل "لمس النظام" في الإعدادات.',
+    };
+  }
+
+  return {
+    supported: false,
+    source: 'none',
+    isIframeBlocked: false,
+    message: 'هذا الجهاز أو المتصفح لا يدعم الاهتزاز.',
+  };
+}
+
+export async function resolveHapticSupportStatus(): Promise<HapticSupportStatus> {
+  const nativeSupported = await queryNativeVibratorSupport();
+  if (typeof nativeSupported === 'boolean') {
+    cachedNativeHasVibrator = nativeSupported;
+  }
+  return getHapticSupportStatus();
+}
+
+function normalizeHapticPattern(
+  pattern: number | number[],
+  intensity: HapticIntensity
+): number | number[] {
+  const cfg = getIntensityConfig(intensity);
+  const scalePulse = (ms: number) => Math.max(15, Math.min(900, Math.round(ms * cfg.multiplier)));
+  const scalePause = (ms: number) => Math.max(25, Math.min(900, Math.round(ms)));
+
   if (typeof pattern === 'number') {
-    return Math.max(40, Math.round(pattern));
+    return scalePulse(pattern);
   }
   if (!Array.isArray(pattern) || pattern.length === 0) {
-    return 45;
+    return scalePulse(42);
   }
   return pattern.map((ms, index) => {
     const clean = Math.round(Number(ms) || 0);
-    return index % 2 === 0 ? Math.max(38, clean) : Math.max(30, clean);
+    return index % 2 === 0 ? scalePulse(clean || 42) : scalePause(clean || 45);
   });
 }
 
-export function triggerHapticFeedback(pattern: number | number[], enabled = true): boolean {
+export function triggerHapticFeedback(
+  pattern: number | number[],
+  enabled = true,
+  intensityOverride?: HapticIntensity
+): boolean {
   if (!enabled || typeof window === 'undefined') return false;
-  const normalized = normalizeHapticPattern(pattern);
+
+  const intensity = intensityOverride ?? loadHapticIntensity(enabled);
+  if (intensity === 'off') return false;
+
+  const support = getHapticSupportStatus();
+  if (!support.supported) return false;
+
+  const cfg = getIntensityConfig(intensity);
+  const normalized = normalizeHapticPattern(pattern, intensity);
   const arr = Array.isArray(normalized) ? normalized : [normalized];
   let triggered = false;
 
   try {
     const win = window as unknown as {
-      SakinaAndroid?: { vibratePattern?: (durationsJson: string) => void };
+      SakinaAndroid?: {
+        hasVibrator?: () => boolean;
+        vibratePattern?: (durationsJson: string) => void;
+        vibrateWithIntensity?: (durationsJson: string, amplitude: number) => boolean;
+      };
       Capacitor?: {
         Plugins?: {
           Haptics?: {
@@ -236,21 +448,34 @@ export function triggerHapticFeedback(pattern: number | number[], enabled = true
       };
     };
 
-    if (win.SakinaAndroid?.vibratePattern) {
+    if (typeof win.SakinaAndroid?.vibrateWithIntensity === 'function') {
+      triggered = Boolean(
+        win.SakinaAndroid.vibrateWithIntensity(JSON.stringify(arr), cfg.amplitude)
+      );
+      if (triggered) return true;
+    } else if (typeof win.SakinaAndroid?.vibratePattern === 'function') {
       win.SakinaAndroid.vibratePattern(JSON.stringify(arr));
-      triggered = true;
+      return true;
+    }
+
+    if (isCapacitorAndroid()) {
+      if (triggerNativeCapacitorVibration(arr, cfg.amplitude)) {
+        return true;
+      }
     }
 
     const capHaptics = win.Capacitor?.Plugins?.Haptics;
     if (capHaptics) {
       if (arr.length > 1 && capHaptics.vibrate) {
-        void capHaptics.vibrate({ duration: Math.min(300, arr[0] ?? 90) });
+        void capHaptics.vibrate({ duration: Math.min(300, arr[0] ?? 70) });
         triggered = true;
       } else if (capHaptics.impact) {
-        void capHaptics.impact({ style: (arr[0] ?? 40) >= 70 ? 'HEAVY' : 'MEDIUM' });
+        const style =
+          intensity === 'strong' ? 'HEAVY' : intensity === 'light' ? 'LIGHT' : 'MEDIUM';
+        void capHaptics.impact({ style });
         triggered = true;
       } else if (capHaptics.vibrate) {
-        void capHaptics.vibrate({ duration: arr[0] ?? 45 });
+        void capHaptics.vibrate({ duration: arr[0] ?? 40 });
         triggered = true;
       }
     }
@@ -258,16 +483,17 @@ export function triggerHapticFeedback(pattern: number | number[], enabled = true
     // Ignore native bridge error
   }
 
-  try {
-    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-      const ok = navigator.vibrate(normalized);
-      triggered = triggered || ok;
+  if (!triggered && support.source === 'browser') {
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        triggered = Boolean(navigator.vibrate(normalized));
+      }
+    } catch {
+      // Ignore browser vibrate error
     }
-  } catch {
-    // Ignore browser vibrate error
   }
 
-  if (!triggered && isAppleMobileDevice()) {
+  if (!triggered && support.source === 'ios') {
     triggered = triggerIosTapticSwitch();
   }
 
@@ -275,21 +501,15 @@ export function triggerHapticFeedback(pattern: number | number[], enabled = true
 }
 
 export function getHapticDiagnosticHint(): string {
-  if (typeof window === 'undefined') return '';
-  try {
-    if (window.self !== window.top) {
-      return 'المتصفح يمنع الاهتزاز داخل نافذة المعاينة؛ افتح التطبيق في تبويب مستقل أو ثبّته كتطبيق ليشتغل الاهتزاز.';
-    }
-  } catch {
-    return 'المتصفح يمنع الاهتزاز داخل نافذة المعاينة؛ افتح التطبيق مباشرة في المتصفح ليشتغل الاهتزاز.';
-  }
-  if (isAppleMobileDevice() && !isIosTapticCapable()) {
-    return 'اهتزاز الويب على الآيفون يتطلب تحديث iOS 17.4 فأحدث وتفعيل "لمس النظام" في إعدادات الهاتف.';
-  }
-  if (isAppleMobileDevice()) {
+  const support = getHapticSupportStatus();
+  if (!support.supported) return support.message;
+  if (support.source === 'ios') {
     return 'تأكد من تفعيل "لمس النظام (System Haptics)" في إعدادات الآيفون ← الأصوات والحس اللمسي.';
   }
-  return 'تأكد من تفعيل الاهتزاز باللمس في إعدادات الهاتف وإيقاف وضع توفير الطاقة، وفتح التطبيق مباشرة في Chrome.';
+  if (support.source === 'android') {
+    return 'تأكد من تفعيل الاهتزاز باللمس في إعدادات الهاتف وإيقاف وضع توفير الطاقة.';
+  }
+  return 'تأكد من تفعيل الاهتزاز باللمس في إعدادات الهاتف وإيقاف وضع توفير الطاقة.';
 }
 
 export function playSoftTasbihTone(isMilestone = false) {

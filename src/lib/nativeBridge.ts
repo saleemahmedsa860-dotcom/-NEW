@@ -66,7 +66,8 @@ interface SakinaNotificationsCapacitorPlugin {
     volume?: number;
     vibrate: boolean;
   }): Promise<{ ok: boolean }>;
-  vibratePattern(options: { durations: number[] }): Promise<void>;
+  hasVibrator(): Promise<{ supported: boolean }>;
+  vibratePattern(options: { durations: number[]; amplitude?: number }): Promise<{ ok: boolean }>;
 }
 
 const NativePlugin = registerPlugin<SakinaNotificationsCapacitorPlugin>('SakinaNotifications');
@@ -87,7 +88,9 @@ interface SakinaAndroidBridge {
   getScheduledAlarmCount?: () => number;
   cacheAdhanAudio?: (adhanId: string, url: string) => void;
   triggerTestNotification?: (payloadJson: string) => void;
+  hasVibrator?: () => boolean;
   vibratePattern?: (durationsJson: string) => void;
+  vibrateWithIntensity?: (durationsJson: string, amplitude: number) => boolean;
 }
 
 declare global {
@@ -97,6 +100,38 @@ declare global {
       isNativePlatform?: () => boolean;
       getPlatform?: () => string;
     };
+  }
+}
+
+export async function queryNativeVibratorSupport(): Promise<boolean | null> {
+  if (typeof window === 'undefined') return null;
+  if (typeof window.SakinaAndroid?.hasVibrator === 'function') {
+    try {
+      return Boolean(window.SakinaAndroid.hasVibrator());
+    } catch {
+      return null;
+    }
+  }
+  if (isCapacitorAndroid()) {
+    try {
+      const res = await NativePlugin.hasVibrator();
+      if (typeof res?.supported === 'boolean') {
+        return res.supported;
+      }
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+export function triggerNativeCapacitorVibration(durations: number[], amplitude = -1): boolean {
+  if (!isCapacitorAndroid()) return false;
+  try {
+    void NativePlugin.vibratePattern({ durations, amplitude }).catch(() => {});
+    return true;
+  } catch {
+    return false;
   }
 }
 

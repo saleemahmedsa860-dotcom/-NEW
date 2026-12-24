@@ -54,13 +54,14 @@ function stripArabicDiacritics(str: string, expandDaggerAlef = false): string {
   const withAlef = expandDaggerAlef
     ? str.replace(/و\u0670/g, 'ا').replace(/\u0670/g, 'ا')
     : str.replace(/\u0670/g, '');
-  return withAlef
+  const normalized = withAlef
     .replace(/[\u0610-\u061A\u064B-\u065F\u06D6-\u06ED\u0640\uFEFF]/g, '')
     .replace(/[أإآٱٲٳ]/g, 'ا')
     .replace(/ى/g, 'ي')
     .replace(/ة/g, 'ه')
     .replace(/ؤ/g, 'و')
-    .replace(/ئ/g, 'ي')
+    .replace(/ئ/g, 'ي');
+  return (expandDaggerAlef ? normalized.replace(/ءا/g, 'ا') : normalized)
     .replace(/[^\u0621-\u064A0-9a-zA-Z\s]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
@@ -1322,10 +1323,10 @@ export const QuranMushafView: React.FC = () => {
   }
 
   return (
-    <div className="space-y-3 sm:space-y-4">
+    <div className="space-y-2 sm:space-y-3">
       {/* Ultra-Clean Single-Row Mushaf Command Strip (hidden in Immersive Mode) */}
       {!immersiveMode && (
-        <div className="max-w-3xl mx-auto flex items-center justify-between gap-2 px-1">
+        <div className="max-w-3xl mx-auto flex items-center justify-between gap-1.5 px-0.5 sm:px-1">
           {/* Surah & Page Index Trigger -> Opens Fihris Bottom Sheet */}
           <button
             type="button"
@@ -1334,30 +1335,29 @@ export const QuranMushafView: React.FC = () => {
               setShowFihris(true);
             }}
             aria-label="فهرس السور والأجزاء والصفحات"
-            className="group min-w-0 flex items-center gap-2.5 rounded-2xl bg-white/95 dark:bg-[#0B1914]/95 border border-stone-200/90 dark:border-emerald-900/60 px-3.5 py-2 min-h-[46px] shadow-[0_2px_10px_-4px_rgba(6,78,59,0.1)] hover:border-emerald-700/45 dark:hover:border-amber-400/45 active:scale-[0.985] transition-all cursor-pointer"
+            className="group min-w-0 flex-1 flex items-center gap-2 rounded-2xl bg-white/95 dark:bg-[#0B1914]/95 border border-stone-200/90 dark:border-emerald-900/60 px-3 py-1.5 min-h-[42px] shadow-[0_2px_10px_-4px_rgba(6,78,59,0.1)] hover:border-emerald-700/45 dark:hover:border-amber-400/45 active:scale-[0.985] transition-all cursor-pointer"
           >
             <div className="min-w-0 text-right">
-              <div className="flex items-center gap-1.5 min-w-0">
-                <span className="font-quran text-base sm:text-lg font-bold text-emerald-950 dark:text-amber-200 truncate leading-[1.6] py-0.5">
+              <div className="flex items-center gap-1 min-w-0">
+                <span className="font-quran text-base sm:text-lg font-bold text-emerald-950 dark:text-amber-200 truncate leading-[1.45]">
                   {activeSurahName}
                 </span>
-                <ChevronDown className="w-4 h-4 text-emerald-700 dark:text-amber-300 shrink-0 transition-transform group-hover:translate-y-0.5" />
+                <ChevronDown className="w-3.5 h-3.5 text-emerald-700 dark:text-amber-300 shrink-0 transition-transform group-hover:translate-y-0.5" />
               </div>
-              <p className="text-[11px] text-stone-500 dark:text-stone-400 tabular-nums mt-0.5 truncate">
-                الجزء {ARABIC_JUZ_ORDINALS[activeJuz] || toArabicIndic(activeJuz)} · ص{' '}
-                {toArabicIndic(currentPage)} / {toArabicIndic(totalPages)} · الفهرس
+              <p className="text-[11px] text-stone-500 dark:text-stone-400 tabular-nums truncate leading-tight">
+                ج {toArabicIndic(activeJuz)} · ص {toArabicIndic(currentPage)} / {toArabicIndic(totalPages)}
               </p>
             </div>
           </button>
 
           {/* Clear Mobile-Friendly Actions */}
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"
               onClick={() => setShowSearchModal(true)}
               aria-label="البحث في القرآن الكريم"
               title="البحث في القرآن الكريم"
-              className="h-11 px-3 rounded-2xl border border-emerald-700/25 dark:border-amber-400/35 bg-emerald-50/90 dark:bg-emerald-950/60 text-emerald-900 dark:text-amber-200 hover:bg-emerald-100/80 dark:hover:bg-emerald-900/60 flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 text-xs font-bold"
+              className="h-10 px-2.5 rounded-2xl border border-emerald-700/25 dark:border-amber-400/35 bg-emerald-50/90 dark:bg-emerald-950/60 text-emerald-900 dark:text-amber-200 hover:bg-emerald-100/80 dark:hover:bg-emerald-900/60 flex items-center gap-1 transition-colors cursor-pointer shrink-0 text-xs font-bold"
             >
               <Search className="w-4 h-4 shrink-0" />
               <span>بحث</span>
@@ -1379,7 +1379,7 @@ export const QuranMushafView: React.FC = () => {
                   ? `${isActiveSurahPlaying ? 'إيقاف' : 'استماع'} بصوت ${selectedReciter.name}`
                   : `السورة غير متوفرة بصوت ${selectedReciter.name}`
               }
-              className={`w-11 h-11 rounded-2xl border flex items-center justify-center transition-all cursor-pointer shrink-0 disabled:opacity-45 ${
+              className={`w-10 h-10 rounded-2xl border flex items-center justify-center transition-all cursor-pointer shrink-0 disabled:opacity-45 ${
                 isActiveSurahPlaying
                   ? 'border-amber-400/80 bg-gradient-to-b from-[#EBD082] to-[#C89E3B] text-[#05291E] shadow-sm'
                   : 'border-stone-200/90 dark:border-emerald-900/60 bg-white/95 dark:bg-[#0B1914]/95 text-emerald-800 dark:text-amber-300 hover:bg-stone-50 dark:hover:bg-[#10241D]'
@@ -1400,7 +1400,7 @@ export const QuranMushafView: React.FC = () => {
               }}
               aria-label="العلامات المرجعية"
               title="العلامات المرجعية"
-              className="relative w-11 h-11 rounded-2xl border border-stone-200/90 dark:border-emerald-900/60 bg-white/95 dark:bg-[#0B1914]/95 text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-[#10241D] hidden sm:flex items-center justify-center transition-colors cursor-pointer shrink-0"
+              className="relative w-10 h-10 rounded-2xl border border-stone-200/90 dark:border-emerald-900/60 bg-white/95 dark:bg-[#0B1914]/95 text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-[#10241D] hidden sm:flex items-center justify-center transition-colors cursor-pointer shrink-0"
             >
               <Bookmark className="w-4 h-4" />
               {bookmarks.length > 0 && (
@@ -1413,9 +1413,9 @@ export const QuranMushafView: React.FC = () => {
             <button
               type="button"
               onClick={() => setImmersiveMode(true)}
-              aria-label="الوضع القرائي الصافي"
+              aria-label="إخفاء الأشرطة لتوسيع مساحة القراءة"
               title="إخفاء الأشرطة للقراءة الغامرة"
-              className="w-11 h-11 rounded-2xl border border-stone-200/90 dark:border-emerald-900/60 bg-white/95 dark:bg-[#0B1914]/95 text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-[#10241D] hidden sm:flex items-center justify-center transition-colors cursor-pointer shrink-0"
+              className="w-10 h-10 rounded-2xl border border-stone-200/90 dark:border-emerald-900/60 bg-white/95 dark:bg-[#0B1914]/95 text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-[#10241D] flex items-center justify-center transition-colors cursor-pointer shrink-0"
             >
               <Eye className="w-4 h-4" />
             </button>
@@ -1425,7 +1425,7 @@ export const QuranMushafView: React.FC = () => {
               onClick={() => setShowSettingsSheet(true)}
               aria-label="إعدادات القراءة والمظهر"
               title="إعدادات القراءة والمظهر"
-              className="w-11 h-11 rounded-2xl border border-stone-200/90 dark:border-emerald-900/60 bg-white/95 dark:bg-[#0B1914]/95 text-stone-700 dark:text-amber-300 hover:bg-stone-50 dark:hover:bg-[#10241D] flex items-center justify-center transition-colors cursor-pointer shrink-0"
+              className="w-10 h-10 rounded-2xl border border-stone-200/90 dark:border-emerald-900/60 bg-white/95 dark:bg-[#0B1914]/95 text-stone-700 dark:text-amber-300 hover:bg-stone-50 dark:hover:bg-[#10241D] flex items-center justify-center transition-colors cursor-pointer shrink-0"
             >
               <SlidersHorizontal className="w-4 h-4" />
             </button>
