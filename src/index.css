@@ -1,0 +1,130 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-display: 'Alexandria', 'IBM Plex Sans Arabic', sans-serif;
+    --font-sans: 'IBM Plex Sans Arabic', sans-serif;
+    --font-quran: 'Amiri Quran', 'Scheherazade New', serif;
+  }
+
+  html {
+    font-family: var(--font-sans);
+    width: 100%;
+    min-height: 100dvh;
+    margin: 0;
+    padding: 0;
+    scroll-behavior: smooth;
+    overflow-x: clip;
+    touch-action: pan-x pan-y;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body,
+  #root {
+    width: 100%;
+    min-height: 100dvh;
+    margin: 0;
+    padding: 0;
+    overflow-x: clip;
+    touch-action: pan-x pan-y;
+    overscroll-behavior-y: contain;
+  }
+
+  button,
+  a,
+  select,
+  input,
+  textarea {
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  @media (max-width: 767px) {
+    input:not([type="range"]):not([type="checkbox"]):not([type="radio"]),
+    select,
+    textarea {
+      font-size: 16px;
+    }
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+  }
+
+  .font-quran {
+    font-family: var(--font-quran);
+    line-height: 2.35;
+    font-feature-settings: "kern" 1, "liga" 1, "calt" 1;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@layer components {
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 min-h-[42px] rounded-xl px-4 sm:px-5 py-2.5 text-sm font-semibold text-white
+    bg-gradient-to-b from-[#09644C] to-[#054131] hover:from-[#0B7458] hover:to-[#064E3B]
+    shadow-[0_2px_6px_rgba(5,65,49,0.22),inset_0_1px_0_rgba(255,255,255,0.16)]
+    active:scale-[0.98] transition-all duration-150 cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed;
+  }
+
+  .btn-gold {
+    @apply inline-flex items-center justify-center gap-2 min-h-[42px] rounded-xl px-4 sm:px-5 py-2.5 text-sm font-bold text-[#05291E]
+    bg-gradient-to-b from-[#EBD082] to-[#C89E3B] hover:from-[#F2DA95] hover:to-[#D4AA44]
+    shadow-[0_2px_10px_rgba(200,158,59,0.28),inset_0_1px_0_rgba(255,255,255,0.5)]
+    active:scale-[0.98] transition-all duration-150 cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed;
+  }
+
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 min-h-[42px] rounded-xl px-3.5 sm:px-4 py-2.5 text-sm font-medium
+    border border-stone-200/90 dark:border-emerald-800/70
+    bg-white dark:bg-[#0F211B] text-stone-800 dark:text-stone-100
+    hover:bg-stone-50 dark:hover:bg-[#142B23] hover:border-emerald-700/40 dark:hover:border-amber-400/40
+    shadow-[0_1px_2px_rgba(0,0,0,0.04)]
+    active:scale-[0.98] transition-all duration-150 cursor-pointer disabled:opacity-55;
+  }
+
+  .surface-card {
+    @apply rounded-2xl sm:rounded-3xl border border-stone-200/75 dark:border-emerald-900/45
+    bg-white/95 dark:bg-[#0B1914]/95 backdrop-blur-xs
+    shadow-[0_6px_26px_-10px_rgba(6,78,59,0.08)] dark:shadow-[0_10px_32px_-12px_rgba(0,0,0,0.55)];
+  }
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Custom subtle scrollbars for continuous Mushaf reading */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(6, 78, 59, 0.22);
+  border-radius: 999px;
+}
+
+.dark ::-webkit-scrollbar-thumb {
+  background: rgba(212, 175, 55, 0.25);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

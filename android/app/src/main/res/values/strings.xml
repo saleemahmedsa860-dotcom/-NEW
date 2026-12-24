@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">السكينة</string>
+    <string name="title_activity_main">السكينة – الموسوعة الإسلامية</string>
+    <string name="package_name">com.alsakina.islamic</string>
+    <string name="custom_url_scheme">com.alsakina.islamic</string>
+</resources>

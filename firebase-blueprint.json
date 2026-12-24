@@ -1,0 +1,285 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile, madhhab choice, location, prayer settings, and Quran last-read state.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID matching the document ID.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "User display name.",
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified Gmail address.",
+          "maxLength": 200,
+          "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
+        },
+        "photoURL": {
+          "type": "string",
+          "description": "Profile avatar URL (HTTPS only).",
+          "maxLength": 500,
+          "pattern": "^https://.+$"
+        },
+        "country": {
+          "type": "string",
+          "description": "Selected country name.",
+          "maxLength": 100
+        },
+        "city": {
+          "type": "string",
+          "description": "Selected city name.",
+          "maxLength": 100
+        },
+        "latitude": {
+          "type": "number",
+          "description": "Geographical latitude."
+        },
+        "longitude": {
+          "type": "number",
+          "description": "Geographical longitude."
+        },
+        "madhhab": {
+          "type": "string",
+          "enum": ["hanafi", "maliki", "shafii", "hanbali", "jafari"],
+          "description": "Selected Islamic jurisprudence school."
+        },
+        "calcMethod": {
+          "type": "string",
+          "enum": ["UmmAlQura", "MuslimWorldLeague", "Egyptian", "Karachi", "NorthAmerica", "Tehran", "Jafari", "Kuwait", "Qatar", "Dubai"],
+          "description": "Prayer calculation method."
+        },
+        "theme": {
+          "type": "string",
+          "enum": ["light", "dark"],
+          "description": "UI color theme."
+        },
+        "quranFontSize": {
+          "type": "number",
+          "description": "Quran reader font size in px (18..48)."
+        },
+        "selectedTafsir": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9._-]+$",
+          "description": "Preferred Tafsir resource identifier."
+        },
+        "selectedReciter": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Preferred default Quran reciter identifier."
+        },
+        "vibrateEnabled": {
+          "type": "boolean",
+          "description": "Haptic vibration setting."
+        },
+        "soundEnabled": {
+          "type": "boolean",
+          "description": "Tasbih and UI sound setting."
+        },
+        "morningAdhkarEnabled": {
+          "type": "boolean"
+        },
+        "eveningAdhkarEnabled": {
+          "type": "boolean"
+        },
+        "morningAdhkarTime": {
+          "type": "string",
+          "maxLength": 5,
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$"
+        },
+        "eveningAdhkarTime": {
+          "type": "string",
+          "maxLength": 5,
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$"
+        },
+        "smartPrayerRemindersEnabled": {
+          "type": "boolean",
+          "description": "Whether smart location-aware prayer reminders are active."
+        },
+        "autoLocationSync": {
+          "type": "boolean",
+          "description": "Whether GPS coordinates auto-sync when location permission is granted."
+        },
+        "prePrayerReminderMinutes": {
+          "type": "number",
+          "description": "Minutes before prayer time to send a smart reminder (0..60)."
+        },
+        "tasbihReminderEnabled": {
+          "type": "boolean",
+          "description": "Whether periodic Tasbih reminder notifications are active."
+        },
+        "tasbihReminderIntervalHours": {
+          "type": "number",
+          "description": "Hours between periodic Tasbih reminder notifications (1..24)."
+        },
+        "prayerOffsets": {
+          "type": "object",
+          "description": "Manual minute offsets for fajr, sunrise, dhuhr, asr, maghrib, isha."
+        },
+        "prayerAdhans": {
+          "type": "object",
+          "description": "Selected Adhan ID per prayer."
+        },
+        "prayerNotifyModes": {
+          "type": "object",
+          "description": "Notification mode (adhan, notify, vibrate, silent) per prayer."
+        },
+        "lastReadSurah": {
+          "type": "number"
+        },
+        "lastReadAyah": {
+          "type": "number"
+        },
+        "lastReadPage": {
+          "type": "number"
+        },
+        "lastReadJuz": {
+          "type": "number"
+        },
+        "wirdTargetPages": {
+          "type": "number"
+        },
+        "wirdCompletedPagesToday": {
+          "type": "number"
+        },
+        "wirdDateKey": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "email",
+        "country",
+        "city",
+        "latitude",
+        "longitude",
+        "madhhab",
+        "calcMethod",
+        "theme",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "QuranBookmark": {
+      "title": "QuranBookmark",
+      "description": "User's saved Quran verse bookmark.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "surahNumber": { "type": "number" },
+        "surahName": { "type": "string", "maxLength": 100 },
+        "ayahNumber": { "type": "number" },
+        "ayahText": { "type": "string", "maxLength": 2000 },
+        "note": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "surahNumber", "surahName", "ayahNumber", "ayahText", "createdAt"]
+    },
+    "UserFavorite": {
+      "title": "UserFavorite",
+      "description": "User's favorite Quran verse, dhikr, dua, or reciter.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "itemType": {
+          "type": "string",
+          "enum": ["ayah", "dhikr", "dua", "reciter"]
+        },
+        "refId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_.:-]+$"
+        },
+        "title": { "type": "string", "maxLength": 200 },
+        "subtitle": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "itemType", "refId", "title", "createdAt"]
+    },
+    "TasbihLog": {
+      "title": "TasbihLog",
+      "description": "Recorded Tasbih session entry for daily, weekly, and monthly statistics.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "dhikrKey": { "type": "string", "maxLength": 100 },
+        "dhikrText": { "type": "string", "maxLength": 300 },
+        "count": { "type": "number" },
+        "target": { "type": "number" },
+        "dateKey": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "dhikrKey", "dhikrText", "count", "target", "dateKey", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private per-user profile, location, madhhab, and settings document."
+    },
+    "/users/{userId}/bookmarks/{bookmarkId}": {
+      "schema": { "$ref": "#/entities/QuranBookmark" },
+      "description": "Private Quran bookmarks owned by the user."
+    },
+    "/users/{userId}/favorites/{favoriteId}": {
+      "schema": { "$ref": "#/entities/UserFavorite" },
+      "description": "Private saved favorites owned by the user."
+    },
+    "/users/{userId}/tasbihLogs/{logId}": {
+      "schema": { "$ref": "#/entities/TasbihLog" },
+      "description": "Private Tasbih history logs owned by the user."
+    }
+  }
+}

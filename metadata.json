@@ -1,0 +1,6 @@
+{
+  "name": "السكينة – الموسوعة الإسلامية",
+  "description": "موسوعة إسلامية متكاملة: القرآن الكريم بالرسم العثماني، التفاسير الموثوقة، القراء، مواقيت الصلاة والأذان، المذاهب الإسلامية الخمسة، الأذكار، المسبحة، وبوصلة القبلة.",
+  "requestFramePermissions": ["geolocation", "notifications"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,237 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Minimal Root Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    function isOwner(userId) {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.uid == userId;
+    }
+
+    // Users Collection (strictly owner-isolated PII; no listing)
+    match /users/{userId} {
+      function hasValidUserKeys(data) {
+        return data.keys().hasAll([
+            'uid', 'displayName', 'email', 'country', 'city',
+            'latitude', 'longitude', 'madhhab', 'calcMethod',
+            'theme', 'createdAt', 'updatedAt'
+          ])
+          && data.keys().hasOnly([
+            'uid', 'displayName', 'email', 'photoURL',
+            'country', 'city', 'latitude', 'longitude',
+            'madhhab', 'calcMethod', 'theme',
+            'quranFontSize', 'selectedTafsir', 'selectedReciter',
+            'vibrateEnabled', 'soundEnabled',
+            'morningAdhkarEnabled', 'eveningAdhkarEnabled',
+            'morningAdhkarTime', 'eveningAdhkarTime',
+            'smartPrayerRemindersEnabled', 'autoLocationSync', 'prePrayerReminderMinutes',
+            'tasbihReminderEnabled', 'tasbihReminderIntervalHours',
+            'prayerOffsets', 'prayerAdhans', 'prayerNotifyModes',
+            'lastReadSurah', 'lastReadAyah', 'lastReadPage', 'lastReadJuz',
+            'wirdTargetPages', 'wirdCompletedPagesToday', 'wirdDateKey',
+            'createdAt', 'updatedAt'
+          ]);
+      }
+
+      function hasValidUserCore(data) {
+        return data.uid is string && data.uid == request.auth.uid && data.uid == userId
+          && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+          && data.email is string && data.email.size() >= 3 && data.email.size() <= 200 && data.email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$')
+          && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500 && data.photoURL.matches('^https://.+$')))
+          && data.country is string && data.country.size() >= 1 && data.country.size() <= 100
+          && data.city is string && data.city.size() >= 1 && data.city.size() <= 100
+          && data.latitude is number && data.latitude >= -90 && data.latitude <= 90
+          && data.longitude is number && data.longitude >= -180 && data.longitude <= 180
+          && (data.madhhab in ['hanafi', 'maliki', 'shafii', 'hanbali', 'jafari'])
+          && (data.calcMethod in ['UmmAlQura', 'MuslimWorldLeague', 'Egyptian', 'Karachi', 'NorthAmerica', 'Tehran', 'Jafari', 'Kuwait', 'Qatar', 'Dubai'])
+          && (data.theme in ['light', 'dark'])
+          && data.createdAt is timestamp
+          && data.updatedAt is timestamp;
+      }
+
+      function hasValidUserPrefs(data) {
+        return (!('quranFontSize' in data) || (data.quranFontSize is int && data.quranFontSize >= 18 && data.quranFontSize <= 48))
+          && (!('selectedTafsir' in data) || (data.selectedTafsir is string && data.selectedTafsir.size() >= 1 && data.selectedTafsir.size() <= 64 && data.selectedTafsir.matches('^[a-zA-Z0-9._-]+$')))
+          && (!('selectedReciter' in data) || (data.selectedReciter is string && data.selectedReciter.size() >= 1 && data.selectedReciter.size() <= 64 && data.selectedReciter.matches('^[a-zA-Z0-9_-]+$')))
+          && (!('vibrateEnabled' in data) || data.vibrateEnabled is bool)
+          && (!('soundEnabled' in data) || data.soundEnabled is bool)
+          && (!('morningAdhkarEnabled' in data) || data.morningAdhkarEnabled is bool)
+          && (!('eveningAdhkarEnabled' in data) || data.eveningAdhkarEnabled is bool)
+          && (!('morningAdhkarTime' in data) || (data.morningAdhkarTime is string && data.morningAdhkarTime.size() == 5 && data.morningAdhkarTime.matches('^[0-2][0-9]:[0-5][0-9]$')))
+          && (!('eveningAdhkarTime' in data) || (data.eveningAdhkarTime is string && data.eveningAdhkarTime.size() == 5 && data.eveningAdhkarTime.matches('^[0-2][0-9]:[0-5][0-9]$')))
+          && (!('smartPrayerRemindersEnabled' in data) || data.smartPrayerRemindersEnabled is bool)
+          && (!('autoLocationSync' in data) || data.autoLocationSync is bool)
+          && (!('prePrayerReminderMinutes' in data) || (data.prePrayerReminderMinutes is int && data.prePrayerReminderMinutes >= 0 && data.prePrayerReminderMinutes <= 60))
+          && (!('tasbihReminderEnabled' in data) || data.tasbihReminderEnabled is bool)
+          && (!('tasbihReminderIntervalHours' in data) || (data.tasbihReminderIntervalHours is int && data.tasbihReminderIntervalHours >= 1 && data.tasbihReminderIntervalHours <= 24));
+      }
+
+      function hasValidPrayerSettings(data) {
+        return (!('prayerOffsets' in data) || (
+            data.prayerOffsets is map
+            && data.prayerOffsets.keys().hasOnly(['fajr', 'sunrise', 'dhuhr', 'asr', 'maghrib', 'isha'])
+            && (!('fajr' in data.prayerOffsets) || (data.prayerOffsets.fajr is int && data.prayerOffsets.fajr >= -60 && data.prayerOffsets.fajr <= 60))
+            && (!('sunrise' in data.prayerOffsets) || (data.prayerOffsets.sunrise is int && data.prayerOffsets.sunrise >= -60 && data.prayerOffsets.sunrise <= 60))
+            && (!('dhuhr' in data.prayerOffsets) || (data.prayerOffsets.dhuhr is int && data.prayerOffsets.dhuhr >= -60 && data.prayerOffsets.dhuhr <= 60))
+            && (!('asr' in data.prayerOffsets) || (data.prayerOffsets.asr is int && data.prayerOffsets.asr >= -60 && data.prayerOffsets.asr <= 60))
+            && (!('maghrib' in data.prayerOffsets) || (data.prayerOffsets.maghrib is int && data.prayerOffsets.maghrib >= -60 && data.prayerOffsets.maghrib <= 60))
+            && (!('isha' in data.prayerOffsets) || (data.prayerOffsets.isha is int && data.prayerOffsets.isha >= -60 && data.prayerOffsets.isha <= 60))
+          ))
+          && (!('prayerAdhans' in data) || (
+            data.prayerAdhans is map
+            && data.prayerAdhans.keys().hasOnly(['fajr', 'sunrise', 'dhuhr', 'asr', 'maghrib', 'isha'])
+            && (!('fajr' in data.prayerAdhans) || (data.prayerAdhans.fajr is string && data.prayerAdhans.fajr.size() >= 1 && data.prayerAdhans.fajr.size() <= 64 && data.prayerAdhans.fajr.matches('^[a-zA-Z0-9_-]+$')))
+            && (!('sunrise' in data.prayerAdhans) || (data.prayerAdhans.sunrise is string && data.prayerAdhans.sunrise.size() >= 1 && data.prayerAdhans.sunrise.size() <= 64 && data.prayerAdhans.sunrise.matches('^[a-zA-Z0-9_-]+$')))
+            && (!('dhuhr' in data.prayerAdhans) || (data.prayerAdhans.dhuhr is string && data.prayerAdhans.dhuhr.size() >= 1 && data.prayerAdhans.dhuhr.size() <= 64 && data.prayerAdhans.dhuhr.matches('^[a-zA-Z0-9_-]+$')))
+            && (!('asr' in data.prayerAdhans) || (data.prayerAdhans.asr is string && data.prayerAdhans.asr.size() >= 1 && data.prayerAdhans.asr.size() <= 64 && data.prayerAdhans.asr.matches('^[a-zA-Z0-9_-]+$')))
+            && (!('maghrib' in data.prayerAdhans) || (data.prayerAdhans.maghrib is string && data.prayerAdhans.maghrib.size() >= 1 && data.prayerAdhans.maghrib.size() <= 64 && data.prayerAdhans.maghrib.matches('^[a-zA-Z0-9_-]+$')))
+            && (!('isha' in data.prayerAdhans) || (data.prayerAdhans.isha is string && data.prayerAdhans.isha.size() >= 1 && data.prayerAdhans.isha.size() <= 64 && data.prayerAdhans.isha.matches('^[a-zA-Z0-9_-]+$')))
+          ))
+          && (!('prayerNotifyModes' in data) || (
+            data.prayerNotifyModes is map
+            && data.prayerNotifyModes.keys().hasOnly(['fajr', 'sunrise', 'dhuhr', 'asr', 'maghrib', 'isha'])
+            && (!('fajr' in data.prayerNotifyModes) || (data.prayerNotifyModes.fajr in ['adhan', 'notify', 'vibrate', 'silent']))
+            && (!('sunrise' in data.prayerNotifyModes) || (data.prayerNotifyModes.sunrise in ['adhan', 'notify', 'vibrate', 'silent']))
+            && (!('dhuhr' in data.prayerNotifyModes) || (data.prayerNotifyModes.dhuhr in ['adhan', 'notify', 'vibrate', 'silent']))
+            && (!('asr' in data.prayerNotifyModes) || (data.prayerNotifyModes.asr in ['adhan', 'notify', 'vibrate', 'silent']))
+            && (!('maghrib' in data.prayerNotifyModes) || (data.prayerNotifyModes.maghrib in ['adhan', 'notify', 'vibrate', 'silent']))
+            && (!('isha' in data.prayerNotifyModes) || (data.prayerNotifyModes.isha in ['adhan', 'notify', 'vibrate', 'silent']))
+          ));
+      }
+
+      function hasValidReadingProgress(data) {
+        return (!('lastReadSurah' in data) || (data.lastReadSurah is int && data.lastReadSurah >= 1 && data.lastReadSurah <= 114))
+          && (!('lastReadAyah' in data) || (data.lastReadAyah is int && data.lastReadAyah >= 1 && data.lastReadAyah <= 286))
+          && (!('lastReadPage' in data) || (data.lastReadPage is int && data.lastReadPage >= 1 && data.lastReadPage <= 604))
+          && (!('lastReadJuz' in data) || (data.lastReadJuz is int && data.lastReadJuz >= 1 && data.lastReadJuz <= 30))
+          && (!('wirdTargetPages' in data) || (data.wirdTargetPages is int && data.wirdTargetPages >= 1 && data.wirdTargetPages <= 604))
+          && (!('wirdCompletedPagesToday' in data) || (data.wirdCompletedPagesToday is int && data.wirdCompletedPagesToday >= 0 && data.wirdCompletedPagesToday <= 604))
+          && (!('wirdDateKey' in data) || (data.wirdDateKey is string && data.wirdDateKey.size() == 10 && data.wirdDateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')));
+      }
+
+      function isValidUserProfile(data) {
+        return hasValidUserKeys(data)
+          && hasValidUserCore(data)
+          && hasValidUserPrefs(data)
+          && hasValidPrayerSettings(data)
+          && hasValidReadingProgress(data);
+      }
+
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(request.resource.data)
+        && (!('email' in request.auth.token) || !(request.auth.token.email is string) || request.resource.data.email.lower() == request.auth.token.email.lower())
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(request.resource.data)
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.email == resource.data.email
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'displayName', 'photoURL', 'country', 'city', 'latitude', 'longitude',
+          'madhhab', 'calcMethod', 'theme', 'quranFontSize', 'selectedTafsir', 'selectedReciter',
+          'vibrateEnabled', 'soundEnabled',
+          'morningAdhkarEnabled', 'eveningAdhkarEnabled',
+          'morningAdhkarTime', 'eveningAdhkarTime',
+          'smartPrayerRemindersEnabled', 'autoLocationSync', 'prePrayerReminderMinutes',
+          'tasbihReminderEnabled', 'tasbihReminderIntervalHours',
+          'prayerOffsets', 'prayerAdhans', 'prayerNotifyModes',
+          'lastReadSurah', 'lastReadAyah', 'lastReadPage', 'lastReadJuz',
+          'wirdTargetPages', 'wirdCompletedPagesToday', 'wirdDateKey',
+          'updatedAt'
+        ]);
+      allow delete: if isValidId(userId) && isOwner(userId);
+
+      // Bookmarks subcollection
+      match /bookmarks/{bookmarkId} {
+        function isValidBookmark(data) {
+          return data.keys().hasAll(['id', 'userId', 'surahNumber', 'surahName', 'ayahNumber', 'ayahText', 'createdAt'])
+            && data.keys().hasOnly(['id', 'userId', 'surahNumber', 'surahName', 'ayahNumber', 'ayahText', 'note', 'createdAt'])
+            && data.id is string && data.id == bookmarkId && isValidId(data.id)
+            && data.userId is string && data.userId == request.auth.uid && data.userId == userId
+            && data.surahNumber is int && data.surahNumber >= 1 && data.surahNumber <= 114
+            && data.surahName is string && data.surahName.size() >= 1 && data.surahName.size() <= 100
+            && data.ayahNumber is int && data.ayahNumber >= 1 && data.ayahNumber <= 286
+            && data.ayahText is string && data.ayahText.size() >= 1 && data.ayahText.size() <= 2000
+            && (!('note' in data) || (data.note is string && data.note.size() <= 500))
+            && data.createdAt is timestamp;
+        }
+
+        allow get: if isValidId(bookmarkId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+        allow create: if isValidId(bookmarkId)
+          && isOwner(userId)
+          && isValidBookmark(request.resource.data)
+          && request.resource.data.createdAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
+        allow update: if false;
+        allow delete: if isValidId(bookmarkId) && isOwner(userId);
+      }
+
+      // Favorites subcollection
+      match /favorites/{favoriteId} {
+        function isValidFavorite(data) {
+          return data.keys().hasAll(['id', 'userId', 'itemType', 'refId', 'title', 'createdAt'])
+            && data.keys().hasOnly(['id', 'userId', 'itemType', 'refId', 'title', 'subtitle', 'createdAt'])
+            && data.id is string && data.id == favoriteId && isValidId(data.id)
+            && data.userId is string && data.userId == request.auth.uid && data.userId == userId
+            && (data.itemType in ['ayah', 'dhikr', 'dua', 'reciter'])
+            && data.refId is string && data.refId.size() >= 1 && data.refId.size() <= 128 && data.refId.matches('^[a-zA-Z0-9_.:-]+$')
+            && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+            && (!('subtitle' in data) || (data.subtitle is string && data.subtitle.size() <= 400))
+            && data.createdAt is timestamp;
+        }
+
+        allow get: if isValidId(favoriteId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+        allow create: if isValidId(favoriteId)
+          && isOwner(userId)
+          && isValidFavorite(request.resource.data)
+          && request.resource.data.createdAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
+        allow update: if false;
+        allow delete: if isValidId(favoriteId) && isOwner(userId);
+      }
+
+      // Tasbih Logs subcollection
+      match /tasbihLogs/{logId} {
+        function isValidTasbihLog(data) {
+          return data.keys().hasAll(['id', 'userId', 'dhikrKey', 'dhikrText', 'count', 'target', 'dateKey', 'createdAt'])
+            && data.keys().hasOnly(['id', 'userId', 'dhikrKey', 'dhikrText', 'count', 'target', 'dateKey', 'createdAt'])
+            && data.id is string && data.id == logId && isValidId(data.id)
+            && data.userId is string && data.userId == request.auth.uid && data.userId == userId
+            && data.dhikrKey is string && data.dhikrKey.size() >= 1 && data.dhikrKey.size() <= 100
+            && data.dhikrText is string && data.dhikrText.size() >= 1 && data.dhikrText.size() <= 300
+            && data.count is int && data.count >= 1 && data.count <= 100000
+            && data.target is int && data.target >= 1 && data.target <= 100000
+            && data.dateKey is string && data.dateKey.size() == 10 && data.dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+            && data.createdAt is timestamp;
+        }
+
+        allow get: if isValidId(logId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+        allow create: if isValidId(logId)
+          && isOwner(userId)
+          && isValidTasbihLog(request.resource.data)
+          && request.resource.data.createdAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
+        allow update: if false;
+        allow delete: if isValidId(logId) && isOwner(userId);
+      }
+    }
+  }
+}
