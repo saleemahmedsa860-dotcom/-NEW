@@ -73715,19 +73715,59 @@ function registerSW(options = {}) {
 	return updateServiceWorker;
 }
 // src/lib/appUpdater.ts
+var SakinaUpdater = registerPlugin("SakinaUpdater");
 var listeners = /* @__PURE__ */ new Set();
 var initialized = false;
 var needRefreshState = false;
+var isApplyingState = false;
+var updateErrorState = null;
+var pendingOtaUpdate = null;
 var swRegistration;
 var triggerUpdateSW;
 var lastUpdateCheckAt = 0;
+var SILENT_NATIVE_CHECK_COOLDOWN_MS = 3e5;
+function emitUpdate() {
+	listeners.forEach((cb) => cb());
+}
 function notifyListeners(next) {
 	needRefreshState = next;
-	listeners.forEach((cb) => cb(next));
+	if (!next) updateErrorState = null;
+	emitUpdate();
+}
+async function runNativeSilentCheck(force = false) {
+	if (!isCapacitorAndroid()) return;
+	const now = Date.now();
+	if (!force && now - lastUpdateCheckAt < SILENT_NATIVE_CHECK_COOLDOWN_MS) return;
+	lastUpdateCheckAt = now;
+	try {
+		const res = await SakinaUpdater.checkForUpdate();
+		if (res.status === "update-available" && res.hasUpdate && res.bundleUrl && typeof res.remoteBuild === "number" && res.remoteBuild > 0) {
+			pendingOtaUpdate = {
+				version: res.remoteVersion || `1.0.${res.remoteBuild}`,
+				buildNumber: res.remoteBuild,
+				bundleUrl: res.bundleUrl,
+				notes: res.notes
+			};
+			updateErrorState = null;
+			notifyListeners(true);
+		}
+	} catch {}
 }
 function initAppUpdater() {
 	if (initialized || typeof window === "undefined") return;
 	initialized = true;
+	if (isCapacitorAndroid()) {
+		SakinaUpdater.confirmBootSuccess().catch(() => {});
+		window.setTimeout(() => void runNativeSilentCheck(true), 2500);
+		window.setInterval(() => void runNativeSilentCheck(true), 18e5);
+		document.addEventListener("visibilitychange", () => {
+			if (document.visibilityState === "visible") runNativeSilentCheck(false);
+		});
+		window.addEventListener("online", () => {
+			runNativeSilentCheck(true);
+		});
+		return;
+	}
 	let refreshing = false;
 	if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("controllerchange", () => {
 		if (refreshing || !needRefreshState) return;
@@ -73758,7 +73798,52 @@ function initAppUpdater() {
 	});
 }
 async function applyAppUpdate() {
-	if (typeof window === "undefined") return;
+	if (typeof window === "undefined" || isApplyingState) return;
+	if (isCapacitorAndroid()) {
+		isApplyingState = true;
+		updateErrorState = null;
+		emitUpdate();
+		try {
+			let target = pendingOtaUpdate;
+			if (!target) {
+				const check = await SakinaUpdater.checkForUpdate();
+				if (check.status === "update-available" && check.hasUpdate && check.bundleUrl && typeof check.remoteBuild === "number") {
+					target = {
+						version: check.remoteVersion || `1.0.${check.remoteBuild}`,
+						buildNumber: check.remoteBuild,
+						bundleUrl: check.bundleUrl,
+						notes: check.notes
+					};
+					pendingOtaUpdate = target;
+				} else {
+					isApplyingState = false;
+					updateErrorState = "لا يوجد تحديث جاهز للتطبيق حالياً.";
+					emitUpdate();
+					return;
+				}
+			}
+			const result = await SakinaUpdater.downloadAndApplyUpdate({
+				bundleUrl: target.bundleUrl,
+				version: target.version,
+				buildNumber: target.buildNumber
+			});
+			if (!result.applied) {
+				isApplyingState = false;
+				updateErrorState = result.error || "تعذر تحميل التحديث حالياً. حاول مرة أخرى.";
+				emitUpdate();
+				return;
+			}
+			pendingOtaUpdate = null;
+			needRefreshState = false;
+			updateErrorState = null;
+			emitUpdate();
+		} catch {
+			isApplyingState = false;
+			updateErrorState = "تعذر تطبيق التحديث. تأكد من اتصالك بالإنترنت.";
+			emitUpdate();
+		}
+		return;
+	}
 	try {
 		if (triggerUpdateSW) await triggerUpdateSW(true);
 		else if (swRegistration?.waiting) swRegistration.waiting.postMessage({ type: "SKIP_WAITING" });
@@ -73768,7 +73853,47 @@ async function applyAppUpdate() {
 	}, 500);
 }
 async function checkForAppUpdate() {
-	if (typeof window === "undefined" || !("serviceWorker" in navigator)) return {
+	if (typeof window === "undefined") return {
+		status: "unsupported",
+		message: "تعذر التحقق من التحديثات حالياً."
+	};
+	if (isCapacitorAndroid()) try {
+		const res = await SakinaUpdater.checkForUpdate();
+		lastUpdateCheckAt = Date.now();
+		if (res.status === "update-available" && res.hasUpdate && res.bundleUrl && typeof res.remoteBuild === "number" && res.remoteBuild > 0) {
+			const remoteVersion = res.remoteVersion || `1.0.${res.remoteBuild}`;
+			pendingOtaUpdate = {
+				version: remoteVersion,
+				buildNumber: res.remoteBuild,
+				bundleUrl: res.bundleUrl,
+				notes: res.notes
+			};
+			updateErrorState = null;
+			notifyListeners(true);
+			return {
+				status: "update-ready",
+				message: `يتوفر تحديث جديد (${remoteVersion})! اضغط «تحديث التطبيق الآن» لتثبيته فوراً.`
+			};
+		}
+		if (res.status === "private-or-missing") return {
+			status: "unsupported",
+			message: "لم يُنشر تحديث عام بعد. لتحميل التحديثات التلقائية داخل الهاتف مجاناً، اجعل مستودع GitHub عاماً (Public) أو فعّل Releases."
+		};
+		if (res.status === "up-to-date") return {
+			status: "up-to-date",
+			message: `التطبيق محدّث بالفعل إلى أحدث إصدار${res.currentBuild ? ` (v1.0.${res.currentBuild})` : ""}.`
+		};
+		return {
+			status: "unsupported",
+			message: res.message || "تعذر التحقق من التحديثات حالياً. تأكد من اتصالك بالإنترنت."
+		};
+	} catch {
+		return {
+			status: "unsupported",
+			message: "تعذر التحقق من التحديثات حالياً. تأكد من اتصالك بالإنترنت."
+		};
+	}
+	if (!("serviceWorker" in navigator)) return {
 		status: "unsupported",
 		message: "حدّث الصفحة من المتصفح للحصول على أحدث نسخة."
 	};
@@ -73802,15 +73927,19 @@ function dismissAppUpdateNotice() {
 	notifyListeners(false);
 }
 function useAppUpdate() {
-	const [needRefresh, setNeedRefresh] = (0, import_react.useState)(needRefreshState);
+	const [, setTick] = (0, import_react.useState)(0);
 	(0, import_react.useEffect)(() => {
-		listeners.add(setNeedRefresh);
+		const onChange = () => setTick((t) => t + 1);
+		listeners.add(onChange);
 		return () => {
-			listeners.delete(setNeedRefresh);
+			listeners.delete(onChange);
 		};
 	}, []);
 	return {
-		needRefresh,
+		needRefresh: needRefreshState,
+		isApplying: isApplyingState,
+		updateError: updateErrorState,
+		pendingVersion: pendingOtaUpdate?.version ?? null,
 		applyUpdate: applyAppUpdate,
 		checkForUpdate: checkForAppUpdate,
 		dismissNotice: dismissAppUpdateNotice
@@ -87844,7 +87973,7 @@ var SettingsView = () => {
 	const [notifPerm, setNotifPerm] = (0, import_react.useState)(() => typeof window !== "undefined" && "Notification" in window ? Notification.permission : "unsupported");
 	const [pushActive, setPushActive] = (0, import_react.useState)(false);
 	const [notifMsg, setNotifMsg] = (0, import_react.useState)("");
-	const { needRefresh, applyUpdate, checkForUpdate } = useAppUpdate();
+	const { needRefresh, isApplying, updateError, applyUpdate, checkForUpdate } = useAppUpdate();
 	const [urlCopied, setUrlCopied] = (0, import_react.useState)(false);
 	const [checkingUpdate, setCheckingUpdate] = (0, import_react.useState)(false);
 	const [updateMsg, setUpdateMsg] = (0, import_react.useState)("");
@@ -88515,9 +88644,10 @@ var SettingsView = () => {
 								}),
 								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 									type: "button",
-									disabled: checkingUpdate,
+									disabled: checkingUpdate || isApplying,
 									onClick: async () => {
 										if (needRefresh) {
+											setUpdateMsg("");
 											await applyUpdate();
 											return;
 										}
@@ -88527,14 +88657,14 @@ var SettingsView = () => {
 										setUpdateMsg(res.message);
 										setCheckingUpdate(false);
 									},
-									className: needRefresh ? "btn-gold w-full text-xs sm:text-sm" : "btn-secondary w-full text-xs sm:text-sm",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(RefreshCw, { className: `w-4 h-4 shrink-0 ${checkingUpdate ? "animate-spin" : ""}` }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: needRefresh ? "تحديث التطبيق الآن" : checkingUpdate ? "جاري فحص التحديثات..." : "فحص تحديثات التطبيق" })]
+									className: needRefresh ? "btn-gold w-full text-xs sm:text-sm disabled:opacity-60" : "btn-secondary w-full text-xs sm:text-sm disabled:opacity-60",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(RefreshCw, { className: `w-4 h-4 shrink-0 ${checkingUpdate || isApplying ? "animate-spin" : ""}` }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: isApplying ? "جاري تحميل التحديث..." : needRefresh ? "تحديث التطبيق الآن" : checkingUpdate ? "جاري فحص التحديثات..." : "فحص تحديثات التطبيق" })]
 								})
 							]
 						}),
-						updateMsg && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-							className: "text-xs font-medium text-emerald-800 dark:text-amber-300",
-							children: updateMsg
+						(updateError || updateMsg) && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+							className: `text-xs font-medium ${updateError ? "text-red-600 dark:text-red-400" : "text-emerald-800 dark:text-amber-300"}`,
+							children: updateError || updateMsg
 						}),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 							className: "rounded-2xl bg-stone-50 dark:bg-[#07110E] border border-stone-200 dark:border-emerald-900/50 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3",
@@ -88608,7 +88738,7 @@ var SettingsView = () => {
 var ShellContent = () => {
 	const { authReady, firebaseUser, isGuestMode, needsOnboarding, activeSection, setActiveSection, profile, toggleTheme, isDarkTheme, autoNightTheme, bookmarks, favorites, activeAdhanSession, stopActiveAdhan, activeReminderBanner, dismissReminderBanner } = useApp();
 	const isOnline = useOnlineStatus();
-	const { needRefresh, applyUpdate, dismissNotice } = useAppUpdate();
+	const { needRefresh, isApplying, updateError, pendingVersion, applyUpdate, dismissNotice } = useAppUpdate();
 	const [moreOpen, setMoreOpen] = (0, import_react.useState)(false);
 	const [sectionQuery, setSectionQuery] = (0, import_react.useState)("");
 	const [favoritesOpen, setFavoritesOpen] = (0, import_react.useState)(false);
@@ -89043,28 +89173,30 @@ var ShellContent = () => {
 				className: "fixed bottom-[calc(4.25rem+env(safe-area-inset-bottom))] lg:bottom-5 left-3 right-3 sm:left-auto sm:right-5 z-40 max-w-md rounded-2xl border border-amber-400/70 bg-[#05291E]/95 text-white backdrop-blur-xl px-4 py-3 shadow-2xl flex items-center justify-between gap-3",
 				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 					className: "flex items-center gap-2.5 min-w-0",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(RefreshCw, { className: "w-4 h-4 text-amber-300 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(RefreshCw, { className: `w-4 h-4 text-amber-300 shrink-0 ${isApplying ? "animate-spin" : ""}` }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 						className: "min-w-0",
 						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
 							className: "text-xs sm:text-sm font-bold text-amber-200 truncate",
-							children: "يتوفر تحديث جديد لتطبيق السكينة"
+							children: pendingVersion ? `يتوفر تحديث جديد (${pendingVersion})` : "يتوفر تحديث جديد لتطبيق السكينة"
 						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
 							className: "text-[11px] text-emerald-100/85 truncate",
-							children: "اضغط «تحديث الآن» لتطبيق أحدث التحسينات"
+							children: updateError ? updateError : isApplying ? "جاري تحميل وتثبيت التحديث داخل التطبيق..." : "اضغط «تحديث الآن» لتطبيق أحدث التحسينات"
 						})]
 					})]
 				}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 					className: "flex items-center gap-1.5 shrink-0",
 					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 						type: "button",
+						disabled: isApplying,
 						onClick: () => void applyUpdate(),
-						className: "btn-gold py-1.5 px-3 text-xs whitespace-nowrap",
-						children: "تحديث الآن"
+						className: "btn-gold py-1.5 px-3 text-xs whitespace-nowrap disabled:opacity-60",
+						children: isApplying ? "جاري التحديث..." : "تحديث الآن"
 					}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 						type: "button",
+						disabled: isApplying,
 						onClick: dismissNotice,
 						"aria-label": "إغلاق إشعار التحديث",
-						className: "w-8 h-8 rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer",
+						className: "w-8 h-8 rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer disabled:opacity-50",
 						children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(X$1, { className: "w-3.5 h-3.5" })
 					})]
 				})]

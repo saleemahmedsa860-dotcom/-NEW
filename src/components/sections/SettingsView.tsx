@@ -70,7 +70,7 @@ export const SettingsView: React.FC = () => {
   );
   const [pushActive, setPushActive] = useState(false);
   const [notifMsg, setNotifMsg] = useState('');
-  const { needRefresh, applyUpdate, checkForUpdate } = useAppUpdate();
+  const { needRefresh, isApplying, updateError, applyUpdate, checkForUpdate } = useAppUpdate();
   const [urlCopied, setUrlCopied] = useState(false);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateMsg, setUpdateMsg] = useState('');
@@ -796,9 +796,10 @@ export const SettingsView: React.FC = () => {
 
               <button
                 type="button"
-                disabled={checkingUpdate}
+                disabled={checkingUpdate || isApplying}
                 onClick={async () => {
                   if (needRefresh) {
+                    setUpdateMsg('');
                     await applyUpdate();
                     return;
                   }
@@ -810,24 +811,34 @@ export const SettingsView: React.FC = () => {
                 }}
                 className={
                   needRefresh
-                    ? 'btn-gold w-full text-xs sm:text-sm'
-                    : 'btn-secondary w-full text-xs sm:text-sm'
+                    ? 'btn-gold w-full text-xs sm:text-sm disabled:opacity-60'
+                    : 'btn-secondary w-full text-xs sm:text-sm disabled:opacity-60'
                 }
               >
-                <RefreshCw className={`w-4 h-4 shrink-0 ${checkingUpdate ? 'animate-spin' : ''}`} />
+                <RefreshCw
+                  className={`w-4 h-4 shrink-0 ${checkingUpdate || isApplying ? 'animate-spin' : ''}`}
+                />
                 <span>
-                  {needRefresh
-                    ? 'تحديث التطبيق الآن'
-                    : checkingUpdate
-                      ? 'جاري فحص التحديثات...'
-                      : 'فحص تحديثات التطبيق'}
+                  {isApplying
+                    ? 'جاري تحميل التحديث...'
+                    : needRefresh
+                      ? 'تحديث التطبيق الآن'
+                      : checkingUpdate
+                        ? 'جاري فحص التحديثات...'
+                        : 'فحص تحديثات التطبيق'}
                 </span>
               </button>
             </div>
 
-            {updateMsg && (
-              <p className="text-xs font-medium text-emerald-800 dark:text-amber-300">
-                {updateMsg}
+            {(updateError || updateMsg) && (
+              <p
+                className={`text-xs font-medium ${
+                  updateError
+                    ? 'text-red-600 dark:text-red-400'
+                    : 'text-emerald-800 dark:text-amber-300'
+                }`}
+              >
+                {updateError || updateMsg}
               </p>
             )}
 

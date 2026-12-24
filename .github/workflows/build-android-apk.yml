@@ -5,6 +5,9 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-apk:
     runs-on: ubuntu-latest
@@ -37,9 +40,20 @@ jobs:
       - name: Install JavaScript dependencies
         run: npm install --legacy-peer-deps
 
-      - name: Build web app & sync Capacitor Android
+      - name: Build web app, stamp OTA version & sync Capacitor Android
         run: |
           npm run build
+          BUILT_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          cat > dist/version.json <<EOF
+          {
+            "version": "1.0.${{ github.run_number }}",
+            "buildNumber": ${{ github.run_number }},
+            "bundleUrl": "https://github.com/${{ github.repository }}/releases/latest/download/sakina-web-bundle.zip",
+            "notes": "تحديث تلقائي لتطبيق السكينة",
+            "builtAt": "${BUILT_AT}"
+          }
+          EOF
+          (cd dist && zip -rq ../sakina-web-bundle.zip .)
           npx cap sync android
 
       - name: Grant execute permission to Gradle wrapper
@@ -53,9 +67,24 @@ jobs:
         run: |
           cp android/app/build/outputs/apk/debug/app-debug.apk AlSakina-Android.apk
 
-      - name: Upload downloadable APK artifact
+      - name: Upload downloadable APK & OTA bundle artifact
         uses: actions/upload-artifact@v4
         with:
           name: AlSakina-Android-APK
-          path: AlSakina-Android.apk
+          path: |
+            AlSakina-Android.apk
+            sakina-web-bundle.zip
+            dist/version.json
           retention-days: 30
+
+      - name: Publish rolling latest GitHub Release for free OTA updates
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view latest >/dev/null 2>&1; then
+            gh release create latest \
+              --title "Al-Sakina Latest" \
+              --notes "أحدث نسخة من تطبيق السكينة مع حزمة التحديث المباشر." \
+              --latest
+          fi
+          gh release upload latest AlSakina-Android.apk sakina-web-bundle.zip dist/version.json --clobber

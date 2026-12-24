@@ -80,7 +80,8 @@ const ShellContent: React.FC = () => {
     dismissReminderBanner,
   } = useApp();
   const isOnline = useOnlineStatus();
-  const { needRefresh, applyUpdate, dismissNotice } = useAppUpdate();
+  const { needRefresh, isApplying, updateError, pendingVersion, applyUpdate, dismissNotice } =
+    useAppUpdate();
   const [moreOpen, setMoreOpen] = useState(false);
   const [sectionQuery, setSectionQuery] = useState('');
   const [favoritesOpen, setFavoritesOpen] = useState(false);
@@ -495,29 +496,39 @@ const ShellContent: React.FC = () => {
             className="fixed bottom-[calc(4.25rem+env(safe-area-inset-bottom))] lg:bottom-5 left-3 right-3 sm:left-auto sm:right-5 z-40 max-w-md rounded-2xl border border-amber-400/70 bg-[#05291E]/95 text-white backdrop-blur-xl px-4 py-3 shadow-2xl flex items-center justify-between gap-3"
           >
             <div className="flex items-center gap-2.5 min-w-0">
-              <RefreshCw className="w-4 h-4 text-amber-300 shrink-0" />
+              <RefreshCw
+                className={`w-4 h-4 text-amber-300 shrink-0 ${isApplying ? 'animate-spin' : ''}`}
+              />
               <div className="min-w-0">
                 <p className="text-xs sm:text-sm font-bold text-amber-200 truncate">
-                  يتوفر تحديث جديد لتطبيق السكينة
+                  {pendingVersion
+                    ? `يتوفر تحديث جديد (${pendingVersion})`
+                    : 'يتوفر تحديث جديد لتطبيق السكينة'}
                 </p>
                 <p className="text-[11px] text-emerald-100/85 truncate">
-                  اضغط «تحديث الآن» لتطبيق أحدث التحسينات
+                  {updateError
+                    ? updateError
+                    : isApplying
+                      ? 'جاري تحميل وتثبيت التحديث داخل التطبيق...'
+                      : 'اضغط «تحديث الآن» لتطبيق أحدث التحسينات'}
                 </p>
               </div>
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
+                disabled={isApplying}
                 onClick={() => void applyUpdate()}
-                className="btn-gold py-1.5 px-3 text-xs whitespace-nowrap"
+                className="btn-gold py-1.5 px-3 text-xs whitespace-nowrap disabled:opacity-60"
               >
-                تحديث الآن
+                {isApplying ? 'جاري التحديث...' : 'تحديث الآن'}
               </button>
               <button
                 type="button"
+                disabled={isApplying}
                 onClick={dismissNotice}
                 aria-label="إغلاق إشعار التحديث"
-                className="w-8 h-8 rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer"
+                className="w-8 h-8 rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer disabled:opacity-50"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
