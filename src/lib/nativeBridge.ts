@@ -102,9 +102,12 @@ declare global {
 
 export function isCapacitorAndroid(): boolean {
   try {
-    return Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
+    if (Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android') {
+      return true;
+    }
+    return typeof window !== 'undefined' && Boolean(window.SakinaAndroid);
   } catch {
-    return false;
+    return typeof window !== 'undefined' && Boolean(window.SakinaAndroid);
   }
 }
 

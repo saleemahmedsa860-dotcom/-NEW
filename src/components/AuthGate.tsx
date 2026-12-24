@@ -101,7 +101,7 @@ export const AuthGate: React.FC = () => {
   };
 
   return (
-    <div className="relative min-h-[100dvh] bg-[#F5F0E6] dark:bg-[#040C09] text-stone-900 dark:text-stone-100 flex items-center justify-center p-3 sm:p-8 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] overflow-hidden">
+    <div className="relative min-h-[100dvh] bg-[#F5F0E6] dark:bg-[#040C09] text-stone-900 dark:text-stone-100 flex items-start sm:items-center justify-center p-3 sm:p-8 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] overflow-y-auto">
       {/* Architectural Background Arabesque Lattice */}
       <IslamicRubElHizbPattern
         id="sakina-backdrop-lattice"
@@ -112,10 +112,10 @@ export const AuthGate: React.FC = () => {
         initial={{ opacity: 0, y: 14 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
-        className="relative z-10 w-full max-w-5xl rounded-2xl sm:rounded-[30px] overflow-hidden border border-stone-300/80 dark:border-amber-400/20 bg-[#FCFBF7] dark:bg-[#0A1813] shadow-[0_24px_65px_-16px_rgba(4,47,35,0.22)] dark:shadow-[0_28px_70px_-15px_rgba(0,0,0,0.75)] grid grid-cols-1 lg:grid-cols-12 items-stretch"
+        className="relative z-10 my-auto w-full max-w-5xl rounded-2xl sm:rounded-[30px] overflow-hidden border border-stone-300/80 dark:border-amber-400/20 bg-[#FCFBF7] dark:bg-[#0A1813] shadow-[0_24px_65px_-16px_rgba(4,47,35,0.22)] dark:shadow-[0_28px_70px_-15px_rgba(0,0,0,0.75)] grid grid-cols-1 lg:grid-cols-12 items-stretch"
       >
         {/* Architectural Emerald Sanctuary Panel */}
-        <div className="lg:col-span-6 relative min-h-[290px] sm:min-h-[340px] lg:min-h-[600px] bg-[#042A1F] text-white p-5 sm:p-8 lg:p-9 flex flex-col justify-between overflow-hidden">
+        <div className="lg:col-span-6 relative min-h-[240px] sm:min-h-[340px] lg:min-h-[600px] bg-[#042A1F] text-white p-5 sm:p-8 lg:p-9 flex flex-col justify-between overflow-hidden">
           <img
             src="/images/sakina_mosque_hero_1795742913489.jpg"
             alt="السكينة – الموسوعة الإسلامية"

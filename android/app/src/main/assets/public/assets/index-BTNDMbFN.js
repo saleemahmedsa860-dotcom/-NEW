@@ -67774,9 +67774,10 @@ registerPlugin("SystemBars", { web: () => new SystemBarsPluginWeb() });
 var NativePlugin = registerPlugin("SakinaNotifications");
 function isCapacitorAndroid() {
 	try {
-		return Capacitor.isNativePlatform() && Capacitor.getPlatform() === "android";
+		if (Capacitor.isNativePlatform() && Capacitor.getPlatform() === "android") return true;
+		return typeof window !== "undefined" && Boolean(window.SakinaAndroid);
 	} catch {
-		return false;
+		return typeof window !== "undefined" && Boolean(window.SakinaAndroid);
 	}
 }
 function isAndroidNativeApp() {
@@ -71722,7 +71723,7 @@ var AuthGate = () => {
 		}
 	};
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-		className: "relative min-h-[100dvh] bg-[#F5F0E6] dark:bg-[#040C09] text-stone-900 dark:text-stone-100 flex items-center justify-center p-3 sm:p-8 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] overflow-hidden",
+		className: "relative min-h-[100dvh] bg-[#F5F0E6] dark:bg-[#040C09] text-stone-900 dark:text-stone-100 flex items-start sm:items-center justify-center p-3 sm:p-8 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] overflow-y-auto",
 		children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(IslamicRubElHizbPattern, {
 			id: "sakina-backdrop-lattice",
 			className: "absolute inset-0 w-full h-full text-emerald-950/[0.045] dark:text-amber-300/[0.055]"
@@ -71744,9 +71745,9 @@ var AuthGate = () => {
 					1
 				]
 			},
-			className: "relative z-10 w-full max-w-5xl rounded-2xl sm:rounded-[30px] overflow-hidden border border-stone-300/80 dark:border-amber-400/20 bg-[#FCFBF7] dark:bg-[#0A1813] shadow-[0_24px_65px_-16px_rgba(4,47,35,0.22)] dark:shadow-[0_28px_70px_-15px_rgba(0,0,0,0.75)] grid grid-cols-1 lg:grid-cols-12 items-stretch",
+			className: "relative z-10 my-auto w-full max-w-5xl rounded-2xl sm:rounded-[30px] overflow-hidden border border-stone-300/80 dark:border-amber-400/20 bg-[#FCFBF7] dark:bg-[#0A1813] shadow-[0_24px_65px_-16px_rgba(4,47,35,0.22)] dark:shadow-[0_28px_70px_-15px_rgba(0,0,0,0.75)] grid grid-cols-1 lg:grid-cols-12 items-stretch",
 			children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-				className: "lg:col-span-6 relative min-h-[290px] sm:min-h-[340px] lg:min-h-[600px] bg-[#042A1F] text-white p-5 sm:p-8 lg:p-9 flex flex-col justify-between overflow-hidden",
+				className: "lg:col-span-6 relative min-h-[240px] sm:min-h-[340px] lg:min-h-[600px] bg-[#042A1F] text-white p-5 sm:p-8 lg:p-9 flex flex-col justify-between overflow-hidden",
 				children: [
 					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
 						src: "/images/sakina_mosque_hero_1795742913489.jpg",
@@ -72658,7 +72659,7 @@ var OnboardingModal = () => {
 	const [saving, setSaving] = (0, import_react.useState)(false);
 	const [saveError, setSaveError] = (0, import_react.useState)("");
 	(0, import_react.useEffect)(() => {
-		if (!needsOnboarding || !firebaseUser || !navigator.geolocation) return;
+		if (!needsOnboarding || !navigator.geolocation) return;
 		let cancelled = false;
 		const tryAutoFillGPS = () => {
 			navigator.geolocation.getCurrentPosition(async (pos) => {
@@ -72693,8 +72694,10 @@ var OnboardingModal = () => {
 		return () => {
 			cancelled = true;
 		};
-	}, [needsOnboarding, firebaseUser]);
-	if (!needsOnboarding || !firebaseUser) return null;
+	}, [needsOnboarding]);
+	if (!needsOnboarding) return null;
+	const displayName = firebaseUser?.displayName?.trim() || "ضيف السكينة";
+	const avatarLetter = displayName.slice(0, 1) || "س";
 	const preset = CITIES_PRESETS[selectedCityIdx] ?? CITIES_PRESETS[0];
 	const handleDetectGPS = () => {
 		setGpsError("");
@@ -72824,19 +72827,19 @@ var OnboardingModal = () => {
 						children: "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ"
 					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 						className: "flex items-center gap-3.5 sm:gap-4",
-						children: [firebaseUser.photoURL ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
+						children: [firebaseUser?.photoURL ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
 							src: firebaseUser.photoURL,
-							alt: firebaseUser.displayName || "",
+							alt: displayName,
 							referrerPolicy: "no-referrer",
 							className: "w-12 h-12 sm:w-14 sm:h-14 rounded-2xl object-cover border-2 border-amber-300/80 shadow-md shrink-0"
 						}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 							className: "w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-emerald-800 border-2 border-amber-300/70 text-amber-200 flex items-center justify-center text-lg sm:text-xl font-bold shrink-0",
-							children: (firebaseUser.displayName || "س").slice(0, 1)
+							children: avatarLetter
 						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 							className: "min-w-0",
 							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("h2", {
 								className: "text-lg sm:text-2xl font-bold text-white truncate",
-								children: ["أهلاً بك، ", firebaseUser.displayName]
+								children: ["أهلاً بك، ", displayName]
 							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
 								className: "text-xs sm:text-sm text-emerald-100/85 mt-0.5 leading-relaxed",
 								children: "تخصيص المذهب الفقهي والموقع الجغرافي لبدء رحلتك في السكينة"

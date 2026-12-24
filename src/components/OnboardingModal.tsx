@@ -23,7 +23,7 @@ export const OnboardingModal: React.FC = () => {
   const [saveError, setSaveError] = useState('');
 
   useEffect(() => {
-    if (!needsOnboarding || !firebaseUser || !navigator.geolocation) return;
+    if (!needsOnboarding || !navigator.geolocation) return;
     let cancelled = false;
 
     const tryAutoFillGPS = () => {
@@ -70,9 +70,12 @@ export const OnboardingModal: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [needsOnboarding, firebaseUser]);
+  }, [needsOnboarding]);
 
-  if (!needsOnboarding || !firebaseUser) return null;
+  if (!needsOnboarding) return null;
+
+  const displayName = firebaseUser?.displayName?.trim() || 'ضيف السكينة';
+  const avatarLetter = displayName.slice(0, 1) || 'س';
 
   const preset = CITIES_PRESETS[selectedCityIdx] ?? CITIES_PRESETS[0];
 
@@ -179,21 +182,21 @@ export const OnboardingModal: React.FC = () => {
               بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ
             </p>
             <div className="flex items-center gap-3.5 sm:gap-4">
-              {firebaseUser.photoURL ? (
+              {firebaseUser?.photoURL ? (
                 <img
                   src={firebaseUser.photoURL}
-                  alt={firebaseUser.displayName || ''}
+                  alt={displayName}
                   referrerPolicy="no-referrer"
                   className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl object-cover border-2 border-amber-300/80 shadow-md shrink-0"
                 />
               ) : (
                 <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-emerald-800 border-2 border-amber-300/70 text-amber-200 flex items-center justify-center text-lg sm:text-xl font-bold shrink-0">
-                  {(firebaseUser.displayName || 'س').slice(0, 1)}
+                  {avatarLetter}
                 </div>
               )}
               <div className="min-w-0">
                 <h2 className="text-lg sm:text-2xl font-bold text-white truncate">
-                  أهلاً بك، {firebaseUser.displayName}
+                  أهلاً بك، {displayName}
                 </h2>
                 <p className="text-xs sm:text-sm text-emerald-100/85 mt-0.5 leading-relaxed">
                   تخصيص المذهب الفقهي والموقع الجغرافي لبدء رحلتك في السكينة
