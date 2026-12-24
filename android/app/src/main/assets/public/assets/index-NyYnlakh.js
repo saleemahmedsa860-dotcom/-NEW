@@ -69631,6 +69631,8 @@ var LAST_ONBOARDED_BACKUP_KEY = "sakina_last_onboarded_profile_v1";
 var PENDING_SYNC_PREFIX = "sakina_pending_sync_v1_";
 var GPS_DENIED_STORAGE_KEY = "sakina_gps_perm_denied";
 var AUTO_NIGHT_THEME_KEY = "sakina_auto_night_theme_v1";
+var GUEST_MODE_KEY = "sakina_guest_mode_v1";
+var GUEST_ONBOARDED_KEY = "sakina_guest_onboarding_done_v1";
 function hasPendingProfileSync(uid) {
 	try {
 		return window.localStorage.getItem(`${PENDING_SYNC_PREFIX}${uid}`) === "1";
@@ -69731,6 +69733,13 @@ var AppContext = (0, import_react.createContext)(null);
 var AppProvider = ({ children }) => {
 	const [authReady, setAuthReady] = (0, import_react.useState)(false);
 	const [firebaseUser, setFirebaseUser] = (0, import_react.useState)(null);
+	const [isGuestMode, setIsGuestMode] = (0, import_react.useState)(() => {
+		try {
+			return isCapacitorAndroid() || window.localStorage.getItem(GUEST_MODE_KEY) === "1";
+		} catch {
+			return isCapacitorAndroid();
+		}
+	});
 	const [profile, setProfile] = (0, import_react.useState)(DEFAULT_PROFILE);
 	const [needsOnboarding, setNeedsOnboarding] = (0, import_react.useState)(false);
 	const [bookmarks, setBookmarks] = (0, import_react.useState)([]);
@@ -69979,11 +69988,12 @@ var AppProvider = ({ children }) => {
 		if (authReady && firebaseUser && !needsOnboarding) {
 			syncPushScheduleWithServer(profile);
 			ensureSelectedAdhansCached(profile);
-		}
+		} else if (authReady && isGuestMode && !needsOnboarding) ensureSelectedAdhansCached(profile);
 		return cleanup;
 	}, [
 		authReady,
 		firebaseUser,
+		isGuestMode,
 		needsOnboarding,
 		quranSurahs,
 		profile.latitude,
@@ -70021,7 +70031,16 @@ var AppProvider = ({ children }) => {
 			profileDocExistsRef.current = false;
 			setFirebaseUser(user);
 			if (!user) {
-				setNeedsOnboarding(false);
+				let localGuestActive = false;
+				let localGuestOnboarded = false;
+				try {
+					localGuestActive = isCapacitorAndroid() || window.localStorage.getItem(GUEST_MODE_KEY) === "1";
+					localGuestOnboarded = window.localStorage.getItem(GUEST_ONBOARDED_KEY) === "1";
+				} catch {
+					localGuestActive = isCapacitorAndroid();
+				}
+				setIsGuestMode(localGuestActive);
+				setNeedsOnboarding(localGuestActive && !localGuestOnboarded);
 				setAuthReady(true);
 				return;
 			}
@@ -70212,7 +70231,20 @@ var AppProvider = ({ children }) => {
 	}, []);
 	const signInWithGoogle = async () => {
 		await signInWithPopup(auth, googleProvider);
+		setIsGuestMode(false);
+		try {
+			window.localStorage.removeItem(GUEST_MODE_KEY);
+		} catch {}
 	};
+	const continueAsGuest = (0, import_react.useCallback)(() => {
+		let onboarded = false;
+		try {
+			window.localStorage.setItem(GUEST_MODE_KEY, "1");
+			onboarded = window.localStorage.getItem(GUEST_ONBOARDED_KEY) === "1";
+		} catch {}
+		setIsGuestMode(true);
+		setNeedsOnboarding(!onboarded);
+	}, []);
 	const signOutUser = async () => {
 		await signOut(auth);
 		const localProf = await getKV("guest_profile");
@@ -70623,7 +70655,33 @@ var AppProvider = ({ children }) => {
 		}
 	};
 	const completeOnboarding = async (data) => {
-		if (!firebaseUser) return;
+		if (!firebaseUser) {
+			const madhhabDefaults = getMadhhabDefaults(data.madhhab);
+			const guestNext = {
+				...DEFAULT_PROFILE,
+				...profileRef.current,
+				uid: "guest",
+				displayName: profileRef.current.displayName || "زائر السكينة",
+				email: "",
+				...data,
+				...madhhabDefaults
+			};
+			const sanitizedGuest = sanitizeProfilePayload(guestNext);
+			const finalizedGuest = {
+				...DEFAULT_PROFILE,
+				...sanitizedGuest
+			};
+			await setKV("guest_profile", finalizedGuest);
+			try {
+				window.localStorage.setItem(GUEST_MODE_KEY, "1");
+				window.localStorage.setItem(GUEST_ONBOARDED_KEY, "1");
+			} catch {}
+			profileRef.current = finalizedGuest;
+			setProfile(finalizedGuest);
+			setIsGuestMode(true);
+			setNeedsOnboarding(false);
+			return;
+		}
 		const madhhabDefaults = getMadhhabDefaults(data.madhhab);
 		const next = {
 			...DEFAULT_PROFILE,
@@ -71443,6 +71501,7 @@ var AppProvider = ({ children }) => {
 		value: {
 			authReady,
 			firebaseUser,
+			isGuestMode,
 			profile,
 			needsOnboarding,
 			bookmarks,
@@ -71462,6 +71521,7 @@ var AppProvider = ({ children }) => {
 			quranOfflineBytes,
 			downloadFullQuran,
 			signInWithGoogle,
+			continueAsGuest,
 			signOutUser,
 			completeOnboarding,
 			updateProfile,
@@ -71643,7 +71703,7 @@ var GoldRubElHizbOrnament = () => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("
 	]
 });
 var AuthGate = () => {
-	const { signInWithGoogle, profile, toggleTheme } = useApp();
+	const { signInWithGoogle, continueAsGuest, profile, toggleTheme } = useApp();
 	const [loading, setLoading] = (0, import_react.useState)(false);
 	const [error, setError] = (0, import_react.useState)("");
 	const handleSignIn = async () => {
@@ -71652,7 +71712,11 @@ var AuthGate = () => {
 		try {
 			await signInWithGoogle();
 		} catch (err) {
-			setError(err instanceof Error ? err.message : "تعذر إتمام تسجيل الدخول عبر Google. تأكد من السماح بالنوافذ المنبثقة وحاول مجدداً.");
+			const msg = err instanceof Error ? err.message : String(err);
+			if (msg.includes("unauthorized-domain")) setError("هذا النطاق غير مضاف بعد في قائمة النطاقات المصرح بها في Firebase؛ يمكنك الدخول مباشرة بدون حساب بالزر أدناه مع حفظ جميع بياناتك محلياً على جهازك.");
+			else if (msg.includes("popup-blocked")) setError("تم حظر نافذة تسجيل الدخول المنبثقة. اسمح بالنوافذ المنبثقة أو ادخل مباشرة بدون حساب أدناه.");
+			else if (msg.includes("popup-closed-by-user")) setError("تم إغلاق نافذة تسجيل الدخول قبل إتمامها. يمكنك المحاولة مجدداً أو المتابعة بدون حساب.");
+			else setError("تعذر إتمام تسجيل الدخول عبر Google حالياً. يمكنك المتابعة مباشرة بدون حساب مع حفظ بياناتك محلياً على جهازك.");
 		} finally {
 			setLoading(false);
 		}
@@ -71811,39 +71875,48 @@ var AuthGate = () => {
 					}),
 					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 						className: "space-y-4",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-							type: "button",
-							disabled: loading,
-							onClick: handleSignIn,
-							className: "group relative w-full min-h-[54px] py-3.5 px-5 rounded-2xl bg-gradient-to-b from-[#09644C] via-[#064E3B] to-[#043629] hover:from-[#0B7458] hover:to-[#054131] border border-amber-400/35 text-white font-semibold text-sm sm:text-base shadow-[0_10px_26px_-8px_rgba(4,54,41,0.5),inset_0_1px_0_rgba(255,255,255,0.2)] active:scale-[0.985] transition-all flex items-center justify-center gap-3 cursor-pointer disabled:opacity-60",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("svg", {
-								className: "w-5 h-5 shrink-0",
-								viewBox: "0 0 24 24",
-								"aria-hidden": "true",
-								children: [
-									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", {
-										fill: "#FFFFFF",
-										d: "M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
-									}),
-									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", {
-										fill: "#FCD34D",
-										d: "M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
-									}),
-									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", {
-										fill: "#A7F3D0",
-										d: "M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
-									}),
-									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", {
-										fill: "#FDE68A",
-										d: "M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
-									})
-								]
-							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: loading ? "جاري تسجيل الدخول..." : "الدخول والمتابعة بحساب Google" })]
-						}), error && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-							role: "alert",
-							className: "text-xs text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 rounded-xl p-3 leading-relaxed",
-							children: error
-						})]
+						children: [
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+								type: "button",
+								disabled: loading,
+								onClick: handleSignIn,
+								className: "group relative w-full min-h-[54px] py-3.5 px-5 rounded-2xl bg-gradient-to-b from-[#09644C] via-[#064E3B] to-[#043629] hover:from-[#0B7458] hover:to-[#054131] border border-amber-400/35 text-white font-semibold text-sm sm:text-base shadow-[0_10px_26px_-8px_rgba(4,54,41,0.5),inset_0_1px_0_rgba(255,255,255,0.2)] active:scale-[0.985] transition-all flex items-center justify-center gap-3 cursor-pointer disabled:opacity-60",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("svg", {
+									className: "w-5 h-5 shrink-0",
+									viewBox: "0 0 24 24",
+									"aria-hidden": "true",
+									children: [
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", {
+											fill: "#FFFFFF",
+											d: "M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+										}),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", {
+											fill: "#FCD34D",
+											d: "M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+										}),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", {
+											fill: "#A7F3D0",
+											d: "M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
+										}),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", {
+											fill: "#FDE68A",
+											d: "M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
+										})
+									]
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: loading ? "جاري تسجيل الدخول..." : "الدخول والمتابعة بحساب Google" })]
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								type: "button",
+								onClick: continueAsGuest,
+								className: "w-full min-h-[48px] py-3 px-5 rounded-2xl border border-emerald-700/30 dark:border-amber-400/30 bg-emerald-50/70 dark:bg-emerald-950/40 hover:bg-emerald-100/80 dark:hover:bg-emerald-900/50 text-emerald-950 dark:text-amber-200 font-semibold text-xs sm:text-sm transition-colors cursor-pointer",
+								children: "الدخول والمتابعة بدون حساب (حفظ محلي على الهاتف)"
+							}),
+							error && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+								role: "alert",
+								className: "text-xs text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 rounded-xl p-3 leading-relaxed",
+								children: error
+							})
+						]
 					}),
 					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 						className: "pt-4 border-t border-stone-200/80 dark:border-emerald-900/50 space-y-2.5 text-xs text-stone-600 dark:text-stone-400",
@@ -87787,7 +87860,8 @@ var SettingsView = () => {
 		try {
 			await signInWithGoogle();
 		} catch (err) {
-			setAuthError(err instanceof Error ? err.message : "تعذر تسجيل الدخول عبر Google");
+			if ((err instanceof Error ? err.message : String(err)).includes("unauthorized-domain")) setAuthError("هذا النطاق غير مصرح به في Firebase لتسجيل دخول Google. بياناتك محفوظة وتعمل بالكامل محلياً على هاتفك بدون الحاجة لتسجيل الدخول.");
+			else setAuthError(err instanceof Error ? err.message : "تعذر تسجيل الدخول عبر Google");
 		}
 	};
 	const searchCity = async (e) => {
@@ -88532,7 +88606,7 @@ var SettingsView = () => {
 };
 // src/App.tsx
 var ShellContent = () => {
-	const { authReady, firebaseUser, needsOnboarding, activeSection, setActiveSection, profile, toggleTheme, isDarkTheme, autoNightTheme, bookmarks, favorites, activeAdhanSession, stopActiveAdhan, activeReminderBanner, dismissReminderBanner } = useApp();
+	const { authReady, firebaseUser, isGuestMode, needsOnboarding, activeSection, setActiveSection, profile, toggleTheme, isDarkTheme, autoNightTheme, bookmarks, favorites, activeAdhanSession, stopActiveAdhan, activeReminderBanner, dismissReminderBanner } = useApp();
 	const isOnline = useOnlineStatus();
 	const { needRefresh, applyUpdate, dismissNotice } = useAppUpdate();
 	const [moreOpen, setMoreOpen] = (0, import_react.useState)(false);
@@ -88595,7 +88669,7 @@ var ShellContent = () => {
 			})
 		]
 	});
-	if (!firebaseUser) return /* @__PURE__ */ (0, import_jsx_runtime.jsx)(AuthGate, {});
+	if (!firebaseUser && !isGuestMode) return /* @__PURE__ */ (0, import_jsx_runtime.jsx)(AuthGate, {});
 	if (needsOnboarding) return /* @__PURE__ */ (0, import_jsx_runtime.jsx)(OnboardingModal, {});
 	const madhhabGuide = getMadhhabGuide(profile.madhhab);
 	const topNavLinks = [

@@ -89,7 +89,14 @@ export const SettingsView: React.FC = () => {
     try {
       await signInWithGoogle();
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'تعذر تسجيل الدخول عبر Google');
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes('unauthorized-domain')) {
+        setAuthError(
+          'هذا النطاق غير مصرح به في Firebase لتسجيل دخول Google. بياناتك محفوظة وتعمل بالكامل محلياً على هاتفك بدون الحاجة لتسجيل الدخول.'
+        );
+      } else {
+        setAuthError(err instanceof Error ? err.message : 'تعذر تسجيل الدخول عبر Google');
+      }
     }
   };
 

@@ -2448,6 +2448,16 @@
     }
   }
 
+  .border-emerald-700\/30 {
+    border-color: #0079564d;
+  }
+
+  @supports (color: color-mix(in lab, red, red)) {
+    .border-emerald-700\/30 {
+      border-color: color-mix(in oklab, var(--color-emerald-700) 30%, transparent);
+    }
+  }
+
   .border-emerald-700\/40 {
     border-color: #00795666;
   }

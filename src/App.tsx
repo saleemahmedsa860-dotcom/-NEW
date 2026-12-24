@@ -64,6 +64,7 @@ const ShellContent: React.FC = () => {
   const {
     authReady,
     firebaseUser,
+    isGuestMode,
     needsOnboarding,
     activeSection,
     setActiveSection,
@@ -158,8 +159,8 @@ const ShellContent: React.FC = () => {
     );
   }
 
-  // Mandatory first-entry Google Sign-In Gate
-  if (!firebaseUser) {
+  // First-entry Google Sign-In Gate (bypassed automatically on Android APK or local guest mode)
+  if (!firebaseUser && !isGuestMode) {
     return <AuthGate />;
   }
 

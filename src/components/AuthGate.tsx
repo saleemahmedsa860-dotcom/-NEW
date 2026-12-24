@@ -69,7 +69,7 @@ const GoldRubElHizbOrnament: React.FC = () => (
 );
 
 export const AuthGate: React.FC = () => {
-  const { signInWithGoogle, profile, toggleTheme } = useApp();
+  const { signInWithGoogle, continueAsGuest, profile, toggleTheme } = useApp();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -79,11 +79,22 @@ export const AuthGate: React.FC = () => {
     try {
       await signInWithGoogle();
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'تعذر إتمام تسجيل الدخول عبر Google. تأكد من السماح بالنوافذ المنبثقة وحاول مجدداً.'
-      );
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes('unauthorized-domain')) {
+        setError(
+          'هذا النطاق غير مضاف بعد في قائمة النطاقات المصرح بها في Firebase؛ يمكنك الدخول مباشرة بدون حساب بالزر أدناه مع حفظ جميع بياناتك محلياً على جهازك.'
+        );
+      } else if (msg.includes('popup-blocked')) {
+        setError(
+          'تم حظر نافذة تسجيل الدخول المنبثقة. اسمح بالنوافذ المنبثقة أو ادخل مباشرة بدون حساب أدناه.'
+        );
+      } else if (msg.includes('popup-closed-by-user')) {
+        setError('تم إغلاق نافذة تسجيل الدخول قبل إتمامها. يمكنك المحاولة مجدداً أو المتابعة بدون حساب.');
+      } else {
+        setError(
+          'تعذر إتمام تسجيل الدخول عبر Google حالياً. يمكنك المتابعة مباشرة بدون حساب مع حفظ بياناتك محلياً على جهازك.'
+        );
+      }
     } finally {
       setLoading(false);
     }
@@ -244,6 +255,14 @@ export const AuthGate: React.FC = () => {
                 />
               </svg>
               <span>{loading ? 'جاري تسجيل الدخول...' : 'الدخول والمتابعة بحساب Google'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={continueAsGuest}
+              className="w-full min-h-[48px] py-3 px-5 rounded-2xl border border-emerald-700/30 dark:border-amber-400/30 bg-emerald-50/70 dark:bg-emerald-950/40 hover:bg-emerald-100/80 dark:hover:bg-emerald-900/50 text-emerald-950 dark:text-amber-200 font-semibold text-xs sm:text-sm transition-colors cursor-pointer"
+            >
+              الدخول والمتابعة بدون حساب (حفظ محلي على الهاتف)
             </button>
 
             {error && (

@@ -49,7 +49,7 @@ import {
   type ActiveAdhanSession,
   type ActiveReminderBanner,
 } from '../lib/notificationScheduler';
-import { enableBackgroundWebPush, syncPushScheduleWithServer } from '../lib/nativeBridge';
+import { enableBackgroundWebPush, isCapacitorAndroid, syncPushScheduleWithServer } from '../lib/nativeBridge';
 import { initBackNavigation, pushSectionHistory } from '../lib/backNavigation';
 import { getReciterSurahAudioUrl, RECITERS } from '../data/recitersAndAdhans';
 import {
@@ -138,6 +138,8 @@ const LAST_ONBOARDED_BACKUP_KEY = 'sakina_last_onboarded_profile_v1';
 const PENDING_SYNC_PREFIX = 'sakina_pending_sync_v1_';
 const GPS_DENIED_STORAGE_KEY = 'sakina_gps_perm_denied';
 const AUTO_NIGHT_THEME_KEY = 'sakina_auto_night_theme_v1';
+const GUEST_MODE_KEY = 'sakina_guest_mode_v1';
+const GUEST_ONBOARDED_KEY = 'sakina_guest_onboarding_done_v1';
 
 function hasPendingProfileSync(uid: string): boolean {
   try {
@@ -308,6 +310,7 @@ export interface SleepTimerState {
 interface AppContextValue {
   authReady: boolean;
   firebaseUser: User | null;
+  isGuestMode: boolean;
   profile: UserProfile;
   needsOnboarding: boolean;
   bookmarks: QuranBookmark[];
@@ -327,6 +330,7 @@ interface AppContextValue {
   quranOfflineBytes: number;
   downloadFullQuran: () => Promise<void>;
   signInWithGoogle: () => Promise<void>;
+  continueAsGuest: () => void;
   signOutUser: () => Promise<void>;
   completeOnboarding: (data: {
     country: string;
@@ -389,6 +393,13 @@ const AppContext = createContext<AppContextValue | null>(null);
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [authReady, setAuthReady] = useState(false);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [isGuestMode, setIsGuestMode] = useState<boolean>(() => {
+    try {
+      return isCapacitorAndroid() || window.localStorage.getItem(GUEST_MODE_KEY) === '1';
+    } catch {
+      return isCapacitorAndroid();
+    }
+  });
   const [profile, setProfile] = useState<UserProfile>(DEFAULT_PROFILE);
   const [needsOnboarding, setNeedsOnboarding] = useState(false);
 
@@ -720,11 +731,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (authReady && firebaseUser && !needsOnboarding) {
       void syncPushScheduleWithServer(profile);
       void ensureSelectedAdhansCached(profile);
+    } else if (authReady && isGuestMode && !needsOnboarding) {
+      void ensureSelectedAdhansCached(profile);
     }
     return cleanup;
   }, [
     authReady,
     firebaseUser,
+    isGuestMode,
     needsOnboarding,
     quranSurahs,
     profile.latitude,
@@ -767,7 +781,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setFirebaseUser(user);
 
       if (!user) {
-        setNeedsOnboarding(false);
+        let localGuestActive = false;
+        let localGuestOnboarded = false;
+        try {
+          localGuestActive =
+            isCapacitorAndroid() || window.localStorage.getItem(GUEST_MODE_KEY) === '1';
+          localGuestOnboarded = window.localStorage.getItem(GUEST_ONBOARDED_KEY) === '1';
+        } catch {
+          localGuestActive = isCapacitorAndroid();
+        }
+        setIsGuestMode(localGuestActive);
+        setNeedsOnboarding(localGuestActive && !localGuestOnboarded);
         setAuthReady(true);
         return;
       }
@@ -1060,7 +1084,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const signInWithGoogle = async () => {
     await signInWithPopup(auth, googleProvider);
+    setIsGuestMode(false);
+    try {
+      window.localStorage.removeItem(GUEST_MODE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
   };
+
+  const continueAsGuest = useCallback(() => {
+    let onboarded = false;
+    try {
+      window.localStorage.setItem(GUEST_MODE_KEY, '1');
+      onboarded = window.localStorage.getItem(GUEST_ONBOARDED_KEY) === '1';
+    } catch {
+      // Ignore storage errors
+    }
+    setIsGuestMode(true);
+    setNeedsOnboarding(!onboarded);
+  }, []);
 
   const signOutUser = async () => {
     await signOut(auth);
@@ -1534,7 +1576,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     madhhab: MadhhabId;
     calcMethod: CalcMethodId;
   }) => {
-    if (!firebaseUser) return;
+    if (!firebaseUser) {
+      const madhhabDefaults = getMadhhabDefaults(data.madhhab);
+      const guestNext: UserProfile = {
+        ...DEFAULT_PROFILE,
+        ...profileRef.current,
+        uid: 'guest',
+        displayName: profileRef.current.displayName || 'زائر السكينة',
+        email: '',
+        ...data,
+        ...madhhabDefaults,
+      };
+      const sanitizedGuest = sanitizeProfilePayload(guestNext);
+      const finalizedGuest: UserProfile = { ...DEFAULT_PROFILE, ...sanitizedGuest };
+      await setKV('guest_profile', finalizedGuest);
+      try {
+        window.localStorage.setItem(GUEST_MODE_KEY, '1');
+        window.localStorage.setItem(GUEST_ONBOARDED_KEY, '1');
+      } catch {
+        // Ignore storage errors
+      }
+      profileRef.current = finalizedGuest;
+      setProfile(finalizedGuest);
+      setIsGuestMode(true);
+      setNeedsOnboarding(false);
+      return;
+    }
     const madhhabDefaults = getMadhhabDefaults(data.madhhab);
     const next: UserProfile = {
       ...DEFAULT_PROFILE,
@@ -2441,6 +2508,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       value={{
         authReady,
         firebaseUser,
+        isGuestMode,
         profile,
         needsOnboarding,
         bookmarks,
@@ -2460,6 +2528,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         quranOfflineBytes,
         downloadFullQuran,
         signInWithGoogle,
+        continueAsGuest,
         signOutUser,
         completeOnboarding,
         updateProfile,
