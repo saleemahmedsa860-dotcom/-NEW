@@ -340,6 +340,7 @@ interface AppContextValue {
     madhhab: MadhhabId;
     calcMethod: CalcMethodId;
   }) => Promise<void>;
+  skipOnboarding: () => void;
   updateProfile: (partial: Partial<UserProfile>) => Promise<void>;
   toggleTheme: () => void;
   isDarkTheme: boolean;
@@ -1102,6 +1103,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     setIsGuestMode(true);
     setNeedsOnboarding(!onboarded);
+  }, []);
+
+  const skipOnboarding = useCallback(() => {
+    try {
+      window.localStorage.setItem(GUEST_ONBOARDED_KEY, '1');
+    } catch {
+      // Ignore storage errors
+    }
+    setNeedsOnboarding(false);
   }, []);
 
   const signOutUser = async () => {
@@ -2531,6 +2541,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         continueAsGuest,
         signOutUser,
         completeOnboarding,
+        skipOnboarding,
         updateProfile,
         toggleTheme,
         isDarkTheme,

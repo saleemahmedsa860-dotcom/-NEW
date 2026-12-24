@@ -307,7 +307,25 @@ export const HomeDashboard: React.FC = () => {
             })}
           </div>
 
-          {/* Integrated Ramadan Welcome & Countdown Strip inside the Hero */}
+          {/* Direct Prominent Continue Reading Quran Action */}
+          <button
+            type="button"
+            onClick={() => openQuranAt(profile.lastReadSurah ?? 1, profile.lastReadAyah ?? 1)}
+            className="w-full min-h-[48px] rounded-2xl bg-gradient-to-l from-[#EBD082] via-[#DFC06B] to-[#C89E3B] hover:brightness-105 text-[#04241B] px-4 py-2.5 flex items-center justify-between gap-3 shadow-md active:scale-[0.985] transition-all cursor-pointer"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <BookOpen className="w-5 h-5 shrink-0" />
+              <div className="min-w-0 text-right">
+                <p className="text-sm font-bold leading-tight">متابعة قراءة القرآن</p>
+                <p className="text-[11px] text-[#05291E]/85 truncate">
+                  {lastSurahName} · آية {toArabicDigits(profile.lastReadAyah ?? 1)}
+                </p>
+              </div>
+            </div>
+            <span className="text-xs font-bold whitespace-nowrap shrink-0">افتح ←</span>
+          </button>
+
+          {/* Integrated Seasonal Ramadan Strip inside the Hero */}
           <RamadanHeroCountdown
             now={now}
             fajrTime={prayerInfo.times.fajr}

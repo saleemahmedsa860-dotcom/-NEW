@@ -83,6 +83,7 @@ export const PrayerTimesView: React.FC = () => {
   const [tab, setTab] = useState<'daily' | 'monthly' | 'adjust'>('daily');
   const [locationMsg, setLocationMsg] = useState<string>('');
   const [showQada, setShowQada] = useState<boolean>(false);
+  const [expandedPrayer, setExpandedPrayer] = useState<PrayerKey | null>(null);
 
   // Live clock for countdown without forcing monthly table to recompute every second
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
@@ -434,41 +435,57 @@ export const PrayerTimesView: React.FC = () => {
                 profile.prayerNotifyModes?.[key] ?? (key === 'sunrise' ? 'notify' : 'adhan');
               const selectedTrack = getSelectedAdhanTrack(key, profile);
               const isThisAdhanRinging = activeAdhanSession?.prayerKey === key;
+              const isExpanded = expandedPrayer === key || isThisAdhanRinging;
+              const modeLabel = NOTIFY_MODES.find((m) => m.id === currentMode)?.label ?? 'أذان كامل';
 
               return (
                 <div
                   key={key}
-                  className={`p-4 sm:p-5 space-y-3 ${
+                  className={`p-3.5 sm:p-4 transition-colors ${
                     isNext ? 'bg-emerald-50/70 dark:bg-emerald-950/40' : ''
                   }`}
                 >
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div className="flex items-center justify-between sm:justify-start gap-3.5 sm:gap-4">
-                      <div className="flex items-center gap-3.5">
-                        <div
-                          className={`w-11 h-11 rounded-2xl flex items-center justify-center font-bold text-sm shrink-0 ${
-                            isNext
-                              ? 'bg-gradient-to-b from-[#09644C] to-[#054131] text-white dark:from-[#EBD082] dark:to-[#C89E3B] dark:text-[#05291E]'
-                              : 'bg-stone-100 dark:bg-emerald-900/40 text-stone-700 dark:text-stone-200'
-                          }`}
-                        >
-                          {PRAYER_LABELS[key].slice(0, 2)}
-                        </div>
-                        <div>
+                  <div className="flex items-center justify-between gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setExpandedPrayer((prev) => (prev === key ? null : key))}
+                      aria-expanded={isExpanded}
+                      className="flex-1 min-w-0 flex items-center gap-3 text-right cursor-pointer"
+                    >
+                      <div
+                        className={`w-11 h-11 rounded-2xl flex items-center justify-center font-bold text-sm shrink-0 ${
+                          isNext
+                            ? 'bg-gradient-to-b from-[#09644C] to-[#054131] text-white dark:from-[#EBD082] dark:to-[#C89E3B] dark:text-[#05291E]'
+                            : 'bg-stone-100 dark:bg-emerald-900/40 text-stone-700 dark:text-stone-200'
+                        }`}
+                      >
+                        {PRAYER_LABELS[key].slice(0, 2)}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2 flex-wrap">
                           <p className="font-bold text-base text-stone-900 dark:text-stone-100">
                             {PRAYER_LABELS[key]}
-                            {isNext && (
-                              <span className="mr-2 text-xs font-medium text-emerald-700 dark:text-amber-300">
-                                · القادمة
-                              </span>
-                            )}
                           </p>
-                          <p className="text-sm font-semibold text-emerald-800 dark:text-amber-300 tabular-nums">
-                            {formatTimeArabic(daily.times[key])}
-                          </p>
+                          {isNext && (
+                            <span className="text-xs font-semibold text-emerald-700 dark:text-amber-300">
+                              · القادمة
+                            </span>
+                          )}
                         </div>
+                        <p className="text-xs text-stone-500 dark:text-stone-400 truncate mt-0.5 tabular-nums">
+                          <span className="font-bold text-sm text-emerald-800 dark:text-amber-300">
+                            {formatTimeArabic(daily.times[key])}
+                          </span>
+                          {' · '}
+                          <span>{modeLabel}</span>
+                          {key !== 'sunrise' && currentMode === 'adhan' && (
+                            <span className="hidden sm:inline"> · {selectedTrack.name}</span>
+                          )}
+                        </p>
                       </div>
+                    </button>
 
+                    <div className="flex items-center gap-1.5 shrink-0">
                       {isObligatory && (
                         <button
                           type="button"
@@ -484,90 +501,107 @@ export const PrayerTimesView: React.FC = () => {
                           }`}
                         >
                           <CheckCircle2 className="w-4 h-4 shrink-0" />
-                          <span>{isDoneToday ? 'أُدّيت ✓' : 'تمت'}</span>
+                          <span>{isDoneToday ? 'أُدّيت' : 'تمت'}</span>
                         </button>
                       )}
-                    </div>
 
-                    {/* Notification Mode Toggle */}
-                    <div className="grid grid-cols-4 sm:flex items-center gap-1.5 w-full sm:w-auto">
-                      {NOTIFY_MODES.map((m) => (
-                        <button
-                          key={m.id}
-                          type="button"
-                          onClick={() =>
-                            updateProfile({
-                              prayerNotifyModes: {
-                                ...(profile.prayerNotifyModes ?? {}),
-                                [key]: m.id,
-                              },
-                            })
-                          }
-                          className={`min-h-[40px] px-2 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-medium transition-all cursor-pointer text-center ${
-                            currentMode === m.id
-                              ? 'bg-gradient-to-b from-[#09644C] to-[#054131] text-white dark:from-[#EBD082] dark:to-[#C89E3B] dark:text-[#05291E] font-bold shadow-xs'
-                              : 'bg-stone-100 dark:bg-[#050E0B] text-stone-600 dark:text-stone-300 hover:bg-stone-200/70'
+                      <button
+                        type="button"
+                        onClick={() => setExpandedPrayer((prev) => (prev === key ? null : key))}
+                        aria-label={`إعدادات أذان صلاة ${PRAYER_LABELS[key]}`}
+                        aria-expanded={isExpanded}
+                        className="w-10 h-10 rounded-xl border border-stone-200 dark:border-emerald-900/60 bg-stone-50 dark:bg-[#050E0B] flex items-center justify-center text-stone-600 dark:text-amber-300 hover:bg-stone-100 dark:hover:bg-emerald-950/60 cursor-pointer shrink-0"
+                      >
+                        <ChevronDown
+                          className={`w-4 h-4 transition-transform duration-200 ${
+                            isExpanded ? 'rotate-180 text-emerald-800 dark:text-amber-300' : ''
                           }`}
-                        >
-                          {m.label}
-                        </button>
-                      ))}
+                        />
+                      </button>
                     </div>
                   </div>
 
-                  {/* Per-Prayer Adhan Selector & Test */}
-                  {key !== 'sunrise' && currentMode !== 'silent' && (
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-2.5 border-t border-stone-100/80 dark:border-emerald-900/30">
-                      {currentMode === 'adhan' ? (
-                        <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2 flex-1 min-w-0">
-                          <span className="text-xs text-stone-500 dark:text-stone-400 flex items-center gap-1 shrink-0">
-                            <Volume2 className="w-3.5 h-3.5 text-emerald-700 dark:text-amber-300" />
-                            <span>صوت الأذان:</span>
-                          </span>
-                          <select
-                            aria-label={`اختيار صوت الأذان لصلاة ${PRAYER_LABELS[key]}`}
-                            value={selectedTrack.id}
-                            onChange={(e) =>
+                  {/* Collapsible Per-Prayer Notification & Adhan Settings */}
+                  {isExpanded && (
+                    <div className="mt-3 pt-3 border-t border-stone-100 dark:border-emerald-900/40 space-y-3">
+                      <div className="grid grid-cols-4 sm:flex items-center gap-1.5 w-full sm:w-auto">
+                        {NOTIFY_MODES.map((m) => (
+                          <button
+                            key={m.id}
+                            type="button"
+                            onClick={() =>
                               updateProfile({
-                                prayerAdhans: {
-                                  ...(profile.prayerAdhans ?? {}),
-                                  [key]: e.target.value,
+                                prayerNotifyModes: {
+                                  ...(profile.prayerNotifyModes ?? {}),
+                                  [key]: m.id,
                                 },
                               })
                             }
-                            className="w-full sm:max-w-xs min-w-0 min-h-[40px] rounded-xl border border-stone-200 dark:border-emerald-800 bg-stone-50 dark:bg-[#050E0B] px-3 py-2 text-xs font-medium text-stone-900 dark:text-stone-100"
+                            className={`min-h-[42px] px-2 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-medium transition-all cursor-pointer text-center ${
+                              currentMode === m.id
+                                ? 'bg-gradient-to-b from-[#09644C] to-[#054131] text-white dark:from-[#EBD082] dark:to-[#C89E3B] dark:text-[#05291E] font-bold shadow-xs'
+                                : 'bg-stone-100 dark:bg-[#050E0B] text-stone-600 dark:text-stone-300 hover:bg-stone-200/70'
+                            }`}
                           >
-                            {allowedAdhans.map((track) => (
-                              <option key={track.id} value={track.id}>
-                                {track.name} ({track.origin})
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      ) : (
-                        <span className="text-xs text-stone-500 dark:text-stone-400">
-                          نوع التنبيه المحدد: {NOTIFY_MODES.find((m) => m.id === currentMode)?.label}
-                        </span>
-                      )}
+                            {m.label}
+                          </button>
+                        ))}
+                      </div>
 
-                      {isThisAdhanRinging ? (
-                        <button
-                          type="button"
-                          onClick={() => stopActiveAdhan()}
-                          className="btn-gold w-full sm:w-auto min-h-[40px] py-2 px-3 text-xs"
-                        >
-                          <Square className="w-3 h-3 fill-current" />
-                          <span>إيقاف الأذان</span>
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => testPrayerAdhan(key)}
-                          className="btn-secondary w-full sm:w-auto min-h-[40px] py-2 px-3 text-xs"
-                        >
-                          <Volume2 className="w-3.5 h-3.5" />
-                          <span>تجربة التنبيه</span>
-                        </button>
+                      {key !== 'sunrise' && currentMode !== 'silent' && (
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                          {currentMode === 'adhan' ? (
+                            <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2 flex-1 min-w-0">
+                              <span className="text-xs text-stone-500 dark:text-stone-400 flex items-center gap-1 shrink-0">
+                                <Volume2 className="w-3.5 h-3.5 text-emerald-700 dark:text-amber-300" />
+                                <span>صوت الأذان:</span>
+                              </span>
+                              <select
+                                aria-label={`اختيار صوت الأذان لصلاة ${PRAYER_LABELS[key]}`}
+                                value={selectedTrack.id}
+                                onChange={(e) =>
+                                  updateProfile({
+                                    prayerAdhans: {
+                                      ...(profile.prayerAdhans ?? {}),
+                                      [key]: e.target.value,
+                                    },
+                                  })
+                                }
+                                className="w-full sm:max-w-xs min-w-0 min-h-[42px] rounded-xl border border-stone-200 dark:border-emerald-800 bg-stone-50 dark:bg-[#050E0B] px-3 py-2 text-xs font-medium text-stone-900 dark:text-stone-100"
+                              >
+                                {allowedAdhans.map((track) => (
+                                  <option key={track.id} value={track.id}>
+                                    {track.name} ({track.origin})
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          ) : (
+                            <span className="text-xs text-stone-500 dark:text-stone-400">
+                              نوع التنبيه المحدد: {modeLabel}
+                            </span>
+                          )}
+
+                          {isThisAdhanRinging ? (
+                            <button
+                              type="button"
+                              onClick={() => stopActiveAdhan()}
+                              className="btn-gold w-full sm:w-auto min-h-[42px] py-2 px-3 text-xs"
+                            >
+                              <Square className="w-3 h-3 fill-current" />
+                              <span>إيقاف الأذان</span>
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => testPrayerAdhan(key)}
+                              className="btn-secondary w-full sm:w-auto min-h-[42px] py-2 px-3 text-xs"
+                            >
+                              <Volume2 className="w-3.5 h-3.5" />
+                              <span>تجربة التنبيه</span>
+                            </button>
+                          )}
+                        </div>
                       )}
                     </div>
                   )}

@@ -50,12 +50,19 @@ import {
 } from '../../lib/audioManager';
 import type { QuranAyah, QuranSurah } from '../../types/islamic';
 
-function stripArabicDiacritics(str: string): string {
-  return str
-    .replace(/[\u064B-\u065F\u0670\u06D6-\u06ED]/g, '')
-    .replace(/[أإآٱ]/g, 'ا')
+function stripArabicDiacritics(str: string, expandDaggerAlef = false): string {
+  const withAlef = expandDaggerAlef
+    ? str.replace(/و\u0670/g, 'ا').replace(/\u0670/g, 'ا')
+    : str.replace(/\u0670/g, '');
+  return withAlef
+    .replace(/[\u0610-\u061A\u064B-\u065F\u06D6-\u06ED\u0640\uFEFF]/g, '')
+    .replace(/[أإآٱٲٳ]/g, 'ا')
     .replace(/ى/g, 'ي')
     .replace(/ة/g, 'ه')
+    .replace(/ؤ/g, 'و')
+    .replace(/ئ/g, 'ي')
+    .replace(/[^\u0621-\u064A0-9a-zA-Z\s]/g, ' ')
+    .replace(/\s+/g, ' ')
     .trim();
 }
 
@@ -634,37 +641,125 @@ export const QuranMushafView: React.FC = () => {
     );
   }, [quranSurahs, surahFilter]);
 
-  // Unified Search: Surah name, Surah number (Arabic/English digits), AND Ayah text across all 6236 ayahs
+  // Pre-indexed normalized Quran search records (handles Uthmani dagger alef e.g. ٱلصَّٰبِرِينَ -> الصابرين)
+  const normalizedAyahIndex = useMemo(() => {
+    const index: Array<{
+      surah: QuranSurah;
+      ayah: QuranAyah;
+      stripped: string;
+      expanded: string;
+    }> = [];
+    for (const s of quranSurahs) {
+      for (const a of s.ayahs) {
+        const cleaned = formatAyahDisplayText(s.number, a.numberInSurah, a.text);
+        index.push({
+          surah: s,
+          ayah: a,
+          stripped: stripArabicDiacritics(cleaned, false),
+          expanded: stripArabicDiacritics(cleaned, true),
+        });
+      }
+    }
+    return index;
+  }, [quranSurahs]);
+
+  // Direct page number jump match (e.g. "50", "٥٠", "ص 50", "صفحة 50")
+  const pageSearchTarget = useMemo(() => {
+    const raw = searchQuery.trim();
+    if (!raw) return null;
+    const cleanedDigits = raw
+      .replace(/^(ص|صفحة|صفحه|page|p)\s*/i, '')
+      .trim();
+    if (!/^[0-9٠-٩۰-۹]+$/.test(cleanedDigits)) return null;
+    const num = parseArabicPageNumber(cleanedDigits);
+    if (!Number.isFinite(num) || num < 1 || num > totalPages) return null;
+    return num;
+  }, [searchQuery, totalPages]);
+
+  // Direct surah + ayah jump match (e.g. "2:153", "٢:١٥٣", "البقرة 153")
+  const directAyahJump = useMemo(() => {
+    const raw = searchQuery.trim();
+    if (!raw || quranSurahs.length === 0) return null;
+    const latin = raw
+      .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+      .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0));
+
+    // Pattern 1: "2:153" or "2/153"
+    const colonMatch = /^(\d{1,3})\s*[:/]\s*(\d{1,3})$/.exec(latin);
+    if (colonMatch) {
+      const sNum = Number(colonMatch[1]);
+      const aNum = Number(colonMatch[2]);
+      const surah = quranSurahs.find((s) => s.number === sNum);
+      const ayah = surah?.ayahs.find((a) => a.numberInSurah === aNum);
+      if (surah && ayah) return { surah, ayah };
+    }
+
+    // Pattern 2: "البقرة 153" or "سورة البقرة 153"
+    const nameNumMatch = /^([^\d]+?)\s+(\d{1,3})$/.exec(latin);
+    if (nameNumMatch) {
+      const qName = stripArabicDiacritics(nameNumMatch[1].replace(/^سورة\s+/i, ''), true);
+      const aNum = Number(nameNumMatch[2]);
+      if (qName.length >= 2) {
+        const surah = quranSurahs.find(
+          (s) =>
+            stripArabicDiacritics(s.name, true).includes(qName) ||
+            stripArabicDiacritics(s.name, false).includes(qName)
+        );
+        const ayah = surah?.ayahs.find((a) => a.numberInSurah === aNum);
+        if (surah && ayah) return { surah, ayah };
+      }
+    }
+    return null;
+  }, [searchQuery, quranSurahs]);
+
+  // Unified Search: Surah name, Surah number (Arabic/English digits), Page number, AND Ayah text across all 6236 ayahs
   const surahSearchMatches = useMemo(() => {
     const raw = searchQuery.trim();
     if (!raw || quranSurahs.length === 0) return [];
-    const q = stripArabicDiacritics(raw);
+    const q = stripArabicDiacritics(raw, true).replace(/^سوره\s+/, '');
+    const qShort = stripArabicDiacritics(raw, false).replace(/^سوره\s+/, '');
     const parsedNum = parseArabicPageNumber(raw);
+    const isPureNum = /^[0-9٠-٩۰-۹]+$/.test(raw);
     return quranSurahs
       .filter(
         (s) =>
-          (Number.isFinite(parsedNum) && s.number === parsedNum) ||
-          (q.length >= 1 && stripArabicDiacritics(s.name).includes(q)) ||
+          (isPureNum && Number.isFinite(parsedNum) && s.number === parsedNum) ||
+          (q.length >= 1 &&
+            (stripArabicDiacritics(s.name, true).includes(q) ||
+              stripArabicDiacritics(s.name, false).includes(qShort))) ||
           (q.length >= 1 && s.englishName.toLowerCase().includes(raw.toLowerCase()))
       )
       .slice(0, 12);
   }, [searchQuery, quranSurahs]);
 
   const searchResults = useMemo(() => {
-    const q = stripArabicDiacritics(searchQuery);
-    if (q.length < 2 || quranSurahs.length === 0) return [];
-    const matches: Array<{ surah: QuranSurah; ayah: QuranAyah }> = [];
-    for (const s of quranSurahs) {
-      for (const a of s.ayahs) {
-        const cleaned = formatAyahDisplayText(s.number, a.numberInSurah, a.text);
-        if (stripArabicDiacritics(cleaned).includes(q)) {
-          matches.push({ surah: s, ayah: a });
-          if (matches.length >= 60) return matches;
-        }
+    const qExpanded = stripArabicDiacritics(searchQuery, true);
+    const qStripped = stripArabicDiacritics(searchQuery, false);
+    if (qExpanded.length < 2 || normalizedAyahIndex.length === 0) return [];
+
+    const exactMatches: Array<{ surah: QuranSurah; ayah: QuranAyah }> = [];
+    const tokens = qExpanded.split(' ').filter((t) => t.length >= 2);
+    const fallbackMatches: Array<{ surah: QuranSurah; ayah: QuranAyah }> = [];
+
+    for (const item of normalizedAyahIndex) {
+      if (
+        item.expanded.includes(qExpanded) ||
+        item.stripped.includes(qExpanded) ||
+        (qStripped !== qExpanded &&
+          (item.stripped.includes(qStripped) || item.expanded.includes(qStripped)))
+      ) {
+        exactMatches.push({ surah: item.surah, ayah: item.ayah });
+        if (exactMatches.length >= 60) return exactMatches;
+      } else if (
+        tokens.length >= 2 &&
+        fallbackMatches.length < 25 &&
+        tokens.every((tok) => item.expanded.includes(tok) || item.stripped.includes(tok))
+      ) {
+        fallbackMatches.push({ surah: item.surah, ayah: item.ayah });
       }
     }
-    return matches;
-  }, [searchQuery, quranSurahs]);
+    return exactMatches.length > 0 ? exactMatches : fallbackMatches;
+  }, [searchQuery, normalizedAyahIndex]);
 
   const jumpToAyah = useCallback(
     (surah: QuranSurah, ayah: QuranAyah) => {
@@ -1249,14 +1344,25 @@ export const QuranMushafView: React.FC = () => {
                 <ChevronDown className="w-4 h-4 text-emerald-700 dark:text-amber-300 shrink-0 transition-transform group-hover:translate-y-0.5" />
               </div>
               <p className="text-[11px] text-stone-500 dark:text-stone-400 tabular-nums mt-0.5 truncate">
-                الجزء {ARABIC_JUZ_ORDINALS[activeJuz] || toArabicIndic(activeJuz)} · صفحة{' '}
-                {toArabicIndic(currentPage)} / {toArabicIndic(totalPages)}
+                الجزء {ARABIC_JUZ_ORDINALS[activeJuz] || toArabicIndic(activeJuz)} · ص{' '}
+                {toArabicIndic(currentPage)} / {toArabicIndic(totalPages)} · الفهرس
               </p>
             </div>
           </button>
 
-          {/* Minimalist Icon Actions */}
+          {/* Clear Mobile-Friendly Actions */}
           <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowSearchModal(true)}
+              aria-label="البحث في القرآن الكريم"
+              title="البحث في القرآن الكريم"
+              className="h-11 px-3 rounded-2xl border border-emerald-700/25 dark:border-amber-400/35 bg-emerald-50/90 dark:bg-emerald-950/60 text-emerald-900 dark:text-amber-200 hover:bg-emerald-100/80 dark:hover:bg-emerald-900/60 flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 text-xs font-bold"
+            >
+              <Search className="w-4 h-4 shrink-0" />
+              <span>بحث</span>
+            </button>
+
             <button
               type="button"
               disabled={!canPlayActiveSurah}
@@ -1288,23 +1394,13 @@ export const QuranMushafView: React.FC = () => {
 
             <button
               type="button"
-              onClick={() => setShowSearchModal(true)}
-              aria-label="البحث في القرآن الكريم"
-              title="البحث في القرآن الكريم"
-              className="w-11 h-11 rounded-2xl border border-stone-200/90 dark:border-emerald-900/60 bg-white/95 dark:bg-[#0B1914]/95 text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-[#10241D] flex items-center justify-center transition-colors cursor-pointer shrink-0"
-            >
-              <Search className="w-4 h-4" />
-            </button>
-
-            <button
-              type="button"
               onClick={() => {
                 setFihrisTab('bookmarks');
                 setShowFihris(true);
               }}
               aria-label="العلامات المرجعية"
               title="العلامات المرجعية"
-              className="relative w-11 h-11 rounded-2xl border border-stone-200/90 dark:border-emerald-900/60 bg-white/95 dark:bg-[#0B1914]/95 text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-[#10241D] flex items-center justify-center transition-colors cursor-pointer shrink-0"
+              className="relative w-11 h-11 rounded-2xl border border-stone-200/90 dark:border-emerald-900/60 bg-white/95 dark:bg-[#0B1914]/95 text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-[#10241D] hidden sm:flex items-center justify-center transition-colors cursor-pointer shrink-0"
             >
               <Bookmark className="w-4 h-4" />
               {bookmarks.length > 0 && (
@@ -1319,7 +1415,7 @@ export const QuranMushafView: React.FC = () => {
               onClick={() => setImmersiveMode(true)}
               aria-label="الوضع القرائي الصافي"
               title="إخفاء الأشرطة للقراءة الغامرة"
-              className="w-11 h-11 rounded-2xl border border-stone-200/90 dark:border-emerald-900/60 bg-white/95 dark:bg-[#0B1914]/95 text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-[#10241D] flex items-center justify-center transition-colors cursor-pointer shrink-0"
+              className="w-11 h-11 rounded-2xl border border-stone-200/90 dark:border-emerald-900/60 bg-white/95 dark:bg-[#0B1914]/95 text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-[#10241D] hidden sm:flex items-center justify-center transition-colors cursor-pointer shrink-0"
             >
               <Eye className="w-4 h-4" />
             </button>
@@ -1724,7 +1820,7 @@ export const QuranMushafView: React.FC = () => {
         open={showSearchModal}
         onClose={() => setShowSearchModal(false)}
         title="البحث في القرآن الكريم"
-        subtitle="ابحث باسم السورة، رقمها، أو بكلمات من الآية"
+        subtitle="ابحث باسم السورة، رقم الصفحة، مثال: 2:153، أو بكلمات الآية بدون تشكيل"
         backLayerId="quran-search"
         headerExtra={
           <div className="relative">
@@ -1734,7 +1830,7 @@ export const QuranMushafView: React.FC = () => {
               autoFocus
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="مثال: البقرة، 36، الله لا إله إلا هو..."
+              placeholder="مثال: إن الله مع الصابرين، البقرة 153، ص 50"
               className="w-full min-h-[46px] rounded-xl border border-stone-300 dark:border-emerald-800 bg-white dark:bg-[#07110E] pr-10 pl-10 text-sm text-stone-900 dark:text-stone-100"
             />
             {searchQuery && (
@@ -1752,15 +1848,68 @@ export const QuranMushafView: React.FC = () => {
       >
         <div className="p-4 sm:p-5 space-y-4">
           {searchQuery.trim().length < 1 ? (
-            <p className="text-xs sm:text-sm text-center text-stone-500 dark:text-stone-400 py-8">
-              اكتب اسم السورة أو رقمها (١ إلى ١١٤) أو كلمة من أي آية للانتقال الفوري إليها.
+            <p className="text-xs sm:text-sm text-center text-stone-500 dark:text-stone-400 py-8 leading-relaxed">
+              اكتب كلمات من أي آية بدون تشكيل (مثل: إن الله مع الصابرين)، أو اسم السورة، أو رقم الصفحة (١ إلى ٦٠٤)، أو السورة والآية (مثل: البقرة 153 أو 2:153).
             </p>
-          ) : surahSearchMatches.length === 0 && searchResults.length === 0 ? (
+          ) : !pageSearchTarget &&
+            !directAyahJump &&
+            surahSearchMatches.length === 0 &&
+            searchResults.length === 0 ? (
             <p className="text-xs sm:text-sm text-center text-stone-500 dark:text-stone-400 py-8">
               لا توجد نتائج مطابقة لعبارة «{searchQuery}».
             </p>
           ) : (
             <>
+              {(pageSearchTarget || directAyahJump) && (
+                <div className="space-y-2">
+                  {pageSearchTarget && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        goToPage(pageSearchTarget);
+                        setShowSearchModal(false);
+                      }}
+                      className="w-full min-h-[52px] px-4 py-3 rounded-2xl border border-emerald-700/30 dark:border-amber-400/35 bg-emerald-50/80 dark:bg-emerald-950/50 flex items-center justify-between gap-3 text-right hover:bg-emerald-100/70 dark:hover:bg-emerald-900/50 transition-colors cursor-pointer"
+                    >
+                      <div>
+                        <p className="text-sm font-bold text-emerald-950 dark:text-amber-200">
+                          الانتقال إلى الصفحة {toArabicIndic(pageSearchTarget)}
+                        </p>
+                        <p className="text-[11px] text-stone-600 dark:text-stone-400">
+                          فتح الصفحة مباشرة داخل المصحف
+                        </p>
+                      </div>
+                      <span className="text-xs font-bold text-emerald-800 dark:text-amber-300 tabular-nums shrink-0">
+                        ص {toArabicIndic(pageSearchTarget)}
+                      </span>
+                    </button>
+                  )}
+
+                  {directAyahJump && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowSearchModal(false);
+                        jumpToAyah(directAyahJump.surah, directAyahJump.ayah);
+                      }}
+                      className="w-full text-right px-4 py-3 rounded-2xl border border-amber-400/50 bg-amber-50/60 dark:bg-amber-950/30 hover:bg-amber-100/60 dark:hover:bg-amber-900/35 transition-colors cursor-pointer space-y-1"
+                    >
+                      <p className="text-xs font-bold text-emerald-900 dark:text-amber-200 tabular-nums">
+                        انتقال مباشر: {directAyahJump.surah.name} · الآية{' '}
+                        {toArabicIndic(directAyahJump.ayah.numberInSurah)} · صفحة{' '}
+                        {toArabicIndic(directAyahJump.ayah.page)}
+                      </p>
+                      <p className="font-quran text-lg text-stone-900 dark:text-stone-100 leading-relaxed line-clamp-2">
+                        {formatAyahDisplayText(
+                          directAyahJump.surah.number,
+                          directAyahJump.ayah.numberInSurah,
+                          directAyahJump.ayah.text
+                        )}
+                      </p>
+                    </button>
+                  )}
+                </div>
+              )}
               {surahSearchMatches.length > 0 && (
                 <div className="space-y-1.5">
                   <p className="text-xs font-bold text-stone-500 dark:text-stone-400">

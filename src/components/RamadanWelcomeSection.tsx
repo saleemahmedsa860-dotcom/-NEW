@@ -53,6 +53,26 @@ export const RamadanHeroCountdown: React.FC<RamadanHeroCountdownProps> = ({
       ? Math.min(100, Math.round((info.ramadanDay / info.ramadanTotalDays) * 100))
       : 0;
 
+  if (!info.isRamadan) {
+    return (
+      <div className="rounded-xl border border-amber-300/20 bg-black/20 backdrop-blur-md px-3 py-2 flex items-center justify-between gap-2 text-xs">
+        <div className="flex items-center gap-1.5 min-w-0 text-amber-200/95 font-semibold">
+          <MoonStar className="w-3.5 h-3.5 shrink-0" />
+          <span className="truncate">
+            رمضان المبارك بعد {toArabicDigits(info.daysLeft)} يوماً
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={onOpenQuran}
+          className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-50 hover:text-amber-200 whitespace-nowrap shrink-0 cursor-pointer py-1 px-2 rounded-lg bg-white/10 hover:bg-white/15 transition-colors"
+        >
+          <span>زاد رمضان</span>
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div className="rounded-2xl border border-amber-300/25 bg-black/25 backdrop-blur-md p-3 sm:p-3.5 space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -60,15 +80,11 @@ export const RamadanHeroCountdown: React.FC<RamadanHeroCountdownProps> = ({
           <div className="flex items-center gap-1.5 text-xs sm:text-sm font-bold text-amber-300">
             <MoonStar className="w-4 h-4 shrink-0" />
             <span className="truncate">
-              {info.isRamadan
-                ? `أهلاً رمضان — اليوم ${toArabicDigits(info.ramadanDay ?? 1)} (${toArabicDigits(info.hijriYear)} هـ)`
-                : 'أهلاً بشهر رمضان — اللهم بلّغنا رمضان'}
+              {`أهلاً رمضان — اليوم ${toArabicDigits(info.ramadanDay ?? 1)} (${toArabicDigits(info.hijriYear)} هـ)`}
             </span>
           </div>
           <p className="text-[11px] text-emerald-100/80 mt-0.5 truncate">
-            {info.isRamadan
-              ? `الإمساك ${formatTimeArabic(fajrTime)} · الإفطار ${formatTimeArabic(maghribTime)} (${city})`
-              : `${info.targetHijriLabel} · ${info.targetGregorianLabel}`}
+            {`الإمساك ${formatTimeArabic(fajrTime)} · الإفطار ${formatTimeArabic(maghribTime)} (${city})`}
           </p>
         </div>
 
@@ -97,7 +113,7 @@ export const RamadanHeroCountdown: React.FC<RamadanHeroCountdownProps> = ({
         </div>
       </div>
 
-      {info.isRamadan && info.ramadanDay && (
+      {info.ramadanDay && (
         <div className="space-y-1">
           <div className="flex items-center justify-between text-[10px] text-amber-200/85 tabular-nums">
             <span>تقدم الشهر المبارك</span>

@@ -8,7 +8,7 @@ import { reverseGeocodeCoords } from '../lib/islamicApi';
 import type { CalcMethodId, MadhhabId } from '../types/islamic';
 
 export const OnboardingModal: React.FC = () => {
-  const { needsOnboarding, firebaseUser, completeOnboarding } = useApp();
+  const { needsOnboarding, firebaseUser, completeOnboarding, skipOnboarding } = useApp();
   const [selectedCityIdx, setSelectedCityIdx] = useState(0);
   const [customLocation, setCustomLocation] = useState<{
     country: string;
@@ -309,14 +309,25 @@ export const OnboardingModal: React.FC = () => {
             </p>
           )}
 
-          <button
-            type="button"
-            disabled={saving}
-            onClick={handleSave}
-            className="w-full min-h-[52px] py-3.5 px-5 rounded-2xl bg-gradient-to-b from-[#09644C] via-[#064E3B] to-[#043629] hover:from-[#0B7458] hover:to-[#054131] border border-amber-400/35 text-white font-semibold text-sm sm:text-base shadow-[0_10px_26px_-8px_rgba(4,54,41,0.45),inset_0_1px_0_rgba(255,255,255,0.2)] active:scale-[0.985] transition-all cursor-pointer disabled:opacity-60"
-          >
-            {saving ? 'جاري تجهيز موسوعتك...' : 'اعتماد المذهب والدخول إلى السكينة'}
-          </button>
+          <div className="space-y-2.5">
+            <button
+              type="button"
+              disabled={saving}
+              onClick={handleSave}
+              className="w-full min-h-[52px] py-3.5 px-5 rounded-2xl bg-gradient-to-b from-[#09644C] via-[#064E3B] to-[#043629] hover:from-[#0B7458] hover:to-[#054131] border border-amber-400/35 text-white font-semibold text-sm sm:text-base shadow-[0_10px_26px_-8px_rgba(4,54,41,0.45),inset_0_1px_0_rgba(255,255,255,0.2)] active:scale-[0.985] transition-all cursor-pointer disabled:opacity-60"
+            >
+              {saving ? 'جاري تجهيز موسوعتك...' : 'اعتماد المذهب والدخول إلى السكينة'}
+            </button>
+
+            <button
+              type="button"
+              disabled={saving}
+              onClick={skipOnboarding}
+              className="w-full min-h-[44px] py-2 px-4 rounded-xl text-xs sm:text-sm font-semibold text-emerald-900 dark:text-amber-200 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 transition-colors cursor-pointer disabled:opacity-50"
+            >
+              تخطي الآن والدخول مباشرة (يمكن التعديل لاحقاً من الإعدادات)
+            </button>
+          </div>
         </div>
       </motion.div>
     </div>

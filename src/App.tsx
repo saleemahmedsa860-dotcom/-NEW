@@ -269,7 +269,7 @@ const ShellContent: React.FC = () => {
                 onClick={() => setFavoritesOpen(true)}
                 aria-label="مفضلاتي وعلاماتي"
                 title="مفضلاتي وعلاماتي"
-                className="relative w-9 h-9 sm:w-10 sm:h-10 rounded-xl border border-stone-200/80 dark:border-emerald-800/70 bg-stone-50 dark:bg-[#0F211B] inline-flex items-center justify-center text-stone-700 dark:text-amber-300 hover:bg-stone-100 dark:hover:bg-[#142B23] transition-colors cursor-pointer shrink-0"
+                className="relative w-10 h-10 rounded-xl border border-stone-200/80 dark:border-emerald-800/70 bg-stone-50 dark:bg-[#0F211B] inline-flex items-center justify-center text-stone-700 dark:text-amber-300 hover:bg-stone-100 dark:hover:bg-[#142B23] transition-colors cursor-pointer shrink-0"
               >
                 <Heart className={`w-4 h-4 ${savedTotalCount > 0 ? 'fill-amber-500/20' : ''}`} />
                 {savedTotalCount > 0 && (
@@ -282,7 +282,7 @@ const ShellContent: React.FC = () => {
                 onClick={() => void toggleFullscreen()}
                 aria-label="ملء الشاشة"
                 title="ملء الشاشة"
-                className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl border border-stone-200/80 dark:border-emerald-800/70 bg-stone-50 dark:bg-[#0F211B] inline-flex items-center justify-center text-stone-700 dark:text-amber-300 hover:bg-stone-100 dark:hover:bg-[#142B23] transition-colors cursor-pointer shrink-0"
+                className="hidden sm:inline-flex w-10 h-10 rounded-xl border border-stone-200/80 dark:border-emerald-800/70 bg-stone-50 dark:bg-[#0F211B] items-center justify-center text-stone-700 dark:text-amber-300 hover:bg-stone-100 dark:hover:bg-[#142B23] transition-colors cursor-pointer shrink-0"
               >
                 <Maximize2 className="w-4 h-4" />
               </button>
@@ -292,7 +292,7 @@ const ShellContent: React.FC = () => {
                 onClick={toggleTheme}
                 aria-label="تبديل المظهر"
                 title={autoNightTheme ? 'تبديل المظهر (الوضع الليلي التلقائي مفعّل)' : 'تبديل المظهر'}
-                className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl border border-stone-200/80 dark:border-emerald-800/70 bg-stone-50 dark:bg-[#0F211B] inline-flex items-center justify-center text-stone-700 dark:text-amber-300 hover:bg-stone-100 dark:hover:bg-[#142B23] transition-colors cursor-pointer shrink-0"
+                className="w-10 h-10 rounded-xl border border-stone-200/80 dark:border-emerald-800/70 bg-stone-50 dark:bg-[#0F211B] inline-flex items-center justify-center text-stone-700 dark:text-amber-300 hover:bg-stone-100 dark:hover:bg-[#142B23] transition-colors cursor-pointer shrink-0"
               >
                 {isDarkTheme ? (
                   <Sun className="w-4 h-4" />
@@ -305,7 +305,7 @@ const ShellContent: React.FC = () => {
                 type="button"
                 onClick={() => navigateTo('settings')}
                 aria-label="الإعدادات"
-                className={`inline-flex items-center justify-center gap-1.5 rounded-xl h-9 w-9 sm:h-10 sm:w-auto sm:px-3.5 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                className={`inline-flex items-center justify-center gap-1.5 rounded-xl h-10 w-10 sm:w-auto sm:px-3.5 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                   activeSection === 'settings'
                     ? 'bg-gradient-to-b from-[#EBD082] to-[#C89E3B] text-[#05291E] font-bold shadow-xs'
                     : 'bg-gradient-to-b from-[#09644C] to-[#054131] text-white shadow-xs'
