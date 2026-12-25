@@ -10,7 +10,6 @@ import {
   Check,
   ChevronDown,
   ChevronLeft,
-  ChevronRight,
   Compass,
   Heart,
   HeartHandshake,
@@ -151,15 +150,15 @@ const CATEGORY_VISUALS: Record<
   },
 };
 
-const DIAL_SVG_SIZE = 156;
+const DIAL_SVG_SIZE = 180;
 const DIAL_CENTER = DIAL_SVG_SIZE / 2;
-const DIAL_RADIUS = 64;
+const DIAL_RADIUS = 74;
 const DIAL_CIRCUMFERENCE = 2 * Math.PI * DIAL_RADIUS;
 const DIAL_TICK_COUNT = 33;
 const ADHKAR_DIAL_TICKS = Array.from({ length: DIAL_TICK_COUNT }, (_, tickIdx) => {
   const angle = (tickIdx / DIAL_TICK_COUNT) * Math.PI * 2;
-  const innerR = 71;
-  const outerR = tickIdx % 11 === 0 ? 76 : 74;
+  const innerR = 82;
+  const outerR = tickIdx % 11 === 0 ? 88 : 85.5;
   return {
     tickIdx,
     x1: DIAL_CENTER + innerR * Math.cos(angle),
@@ -181,7 +180,6 @@ function normalizeArabicSearch(text: string): string {
 }
 
 const ADHKAR_COUNTS_KEY = 'sakina_adhkar_counts_v1';
-const ADHKAR_AUTO_ADVANCE_KEY = 'sakina_adhkar_auto_advance_v1';
 
 function loadAdhkarCounts(): Record<string, number> {
   try {
@@ -197,14 +195,6 @@ function loadAdhkarCounts(): Record<string, number> {
     return clean;
   } catch {
     return {};
-  }
-}
-
-function loadAdhkarAutoAdvance(): boolean {
-  try {
-    return localStorage.getItem(ADHKAR_AUTO_ADVANCE_KEY) === 'true';
-  } catch {
-    return false;
   }
 }
 
@@ -227,7 +217,6 @@ export const AdhkarView: React.FC = () => {
   const [selectedCategory, setSelectedCategory] = useState<DhikrItem['category'] | null>(null);
   const [focusedIndex, setFocusedIndex] = useState<number>(0);
   const [counts, setCounts] = useState<Record<string, number>>(() => loadAdhkarCounts());
-  const [autoAdvance, setAutoAdvance] = useState<boolean>(() => loadAdhkarAutoAdvance());
   const [hapticIntensity, setHapticIntensity] = useState<HapticIntensity>(() =>
     loadHapticIntensity(profile.vibrateEnabled !== false)
   );
@@ -246,8 +235,6 @@ export const AdhkarView: React.FC = () => {
   const [cardPayload, setCardPayload] = useState<ShareCardPayload | null>(null);
 
   const deckRef = useRef<HTMLDivElement | null>(null);
-  const completionRef = useRef<HTMLDivElement | null>(null);
-  const advanceTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     try {
@@ -256,14 +243,6 @@ export const AdhkarView: React.FC = () => {
       // ignore storage quota errors
     }
   }, [counts]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(ADHKAR_AUTO_ADVANCE_KEY, String(autoAdvance));
-    } catch {
-      // ignore storage errors
-    }
-  }, [autoAdvance]);
 
   useEffect(() => {
     let active = true;
@@ -296,13 +275,6 @@ export const AdhkarView: React.FC = () => {
     }
   };
 
-  const clearAdvanceTimer = () => {
-    if (advanceTimerRef.current !== null) {
-      window.clearTimeout(advanceTimerRef.current);
-      advanceTimerRef.current = null;
-    }
-  };
-
   const scrollToDeckSlide = (index: number, instant = false) => {
     const deck = deckRef.current;
     if (!deck) return;
@@ -331,7 +303,6 @@ export const AdhkarView: React.FC = () => {
     });
     return () => {
       unregister();
-      clearAdvanceTimer();
       stopAudioRef.current();
     };
   }, []);
@@ -437,7 +408,7 @@ export const AdhkarView: React.FC = () => {
   const allCategoryCompleted = items.length > 0 && completedInCategory === items.length;
 
   useEffect(() => {
-    if (!selectedCategory || allCategoryCompleted) return;
+    if (!selectedCategory) return;
     const deck = deckRef.current;
     if (!deck) return;
 
@@ -463,7 +434,7 @@ export const AdhkarView: React.FC = () => {
           setFocusedIndex((prev) => (prev === bestIdx ? prev : bestIdx));
         }
       },
-      { root: deck, threshold: [0.55, 0.75] }
+      { root: deck, threshold: [0.5, 0.75] }
     );
 
     Array.from(deck.children).forEach((child) => observer.observe(child));
@@ -473,10 +444,9 @@ export const AdhkarView: React.FC = () => {
       observer.disconnect();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedCategory, allCategoryCompleted, items.length]);
+  }, [selectedCategory, items.length]);
 
   const enterCategory = (catId: DhikrItem['category'], targetDhikrId?: string) => {
-    clearAdvanceTimer();
     stopAudio();
     const catItems = itemsByCategory.get(catId) ?? [];
     let initialIdx = 0;
@@ -493,7 +463,6 @@ export const AdhkarView: React.FC = () => {
   };
 
   const exitToGrid = () => {
-    clearAdvanceTimer();
     stopAudio();
     setShowIndexSheet(false);
     setSelectedCategory(null);
@@ -572,7 +541,7 @@ export const AdhkarView: React.FC = () => {
     scrollToDeckSlide(clamped);
   };
 
-  const handleTap = (item: DhikrItem, index: number) => {
+  const handleTap = (item: DhikrItem) => {
     const current = counts[item.id] ?? 0;
     if (current >= item.count) return;
 
@@ -597,32 +566,11 @@ export const AdhkarView: React.FC = () => {
 
     setCounts(updatedCounts);
     setTapPulse((prev) => ({ id: item.id, seq: (prev?.seq ?? 0) + 1 }));
-
-    if (isJustCompleted && autoAdvance) {
-      clearAdvanceTimer();
-      const nextAfterIdx = items.findIndex(
-        (candidate, cIdx) => cIdx > index && (updatedCounts[candidate.id] ?? 0) < candidate.count
-      );
-      const nextWrapIdx =
-        nextAfterIdx >= 0
-          ? nextAfterIdx
-          : items.findIndex(
-              (candidate, cIdx) => cIdx < index && (updatedCounts[candidate.id] ?? 0) < candidate.count
-            );
-
-      advanceTimerRef.current = window.setTimeout(() => {
-        if (nextWrapIdx >= 0) {
-          setFocusedIndex(nextWrapIdx);
-          scrollToDeckSlide(nextWrapIdx);
-        }
-      }, 520);
-    }
   };
 
   const handleDecrementItem = (item: DhikrItem) => {
     const current = counts[item.id] ?? 0;
     if (current <= 0) return;
-    clearAdvanceTimer();
     const isHapticsOn =
       hapticSupport.supported && profile.vibrateEnabled !== false && hapticIntensity !== 'off';
     triggerHapticFeedback(22, isHapticsOn, hapticIntensity);
@@ -630,7 +578,6 @@ export const AdhkarView: React.FC = () => {
   };
 
   const handleResetCategory = () => {
-    clearAdvanceTimer();
     setCounts((prev) => {
       const next = { ...prev };
       for (const it of items) {
@@ -724,24 +671,6 @@ export const AdhkarView: React.FC = () => {
               {hapticSupport.message}
             </p>
           )}
-        </div>
-
-        <div className="rounded-2xl border border-stone-200 dark:border-emerald-900/50 bg-stone-50/80 dark:bg-[#07110E] p-3.5 flex items-center justify-between gap-3">
-          <div>
-            <p className="text-xs sm:text-sm font-bold text-stone-900 dark:text-stone-100">
-              الانتقال التلقائي للذكر التالي
-            </p>
-            <p className="text-[11px] text-stone-500 dark:text-stone-400 mt-0.5">
-              عند إتمام عدّ الذكر الحالي ينتقل تلقائياً للذي يليه
-            </p>
-          </div>
-          <input
-            type="checkbox"
-            aria-label="الانتقال التلقائي للذكر التالي"
-            checked={autoAdvance}
-            onChange={(e) => setAutoAdvance(e.target.checked)}
-            className="w-5 h-5 accent-emerald-700 cursor-pointer shrink-0"
-          />
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1266,48 +1195,20 @@ export const AdhkarView: React.FC = () => {
         </div>
 
         {/* Normal Freely Scrollable Reading Body */}
-        <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y select-text px-4 sm:px-7 py-3 sm:py-5 space-y-3.5">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain select-text px-4 sm:px-7 py-3.5 sm:py-5 space-y-4">
           {isComplete && (
-            <div className="rounded-2xl border border-amber-400/50 bg-emerald-800/95 dark:bg-emerald-950/90 text-white px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+            <div className="rounded-2xl border border-amber-400/55 bg-emerald-800/95 dark:bg-emerald-950/90 text-white px-3.5 py-2 flex items-center justify-between gap-2">
               <div className="inline-flex items-center gap-2 text-xs sm:text-sm font-bold text-[#F5DF96]">
                 <Check className="w-4 h-4 stroke-[2.75] shrink-0" />
-                <span>اكتمل هذا الذكر ({toArabicDigits(item.count)}/{toArabicDigits(item.count)})</span>
+                <span>اكتمل هذا الذكر</span>
               </div>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    clearAdvanceTimer();
-                    setCounts((p) => ({ ...p, [item.id]: 0 }));
-                  }}
-                  className="min-h-[38px] px-3 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold text-white cursor-pointer"
-                >
-                  إعادة العد
-                </button>
-                {(() => {
-                  const nextIdx = items.findIndex(
-                    (cand, cIdx) =>
-                      cIdx > safeFocusedIndex && (counts[cand.id] ?? 0) < cand.count
-                  );
-                  const fallbackIdx =
-                    nextIdx >= 0
-                      ? nextIdx
-                      : safeFocusedIndex < items.length - 1
-                        ? safeFocusedIndex + 1
-                        : -1;
-                  if (fallbackIdx < 0) return null;
-                  return (
-                    <button
-                      type="button"
-                      onClick={() => jumpToSlide(fallbackIdx)}
-                      className="min-h-[38px] px-3.5 rounded-xl bg-[#D4AF37] hover:bg-[#E2C258] text-xs font-bold text-[#05291E] inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      <span>الذكر التالي</span>
-                      <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
-                    </button>
-                  );
-                })()}
-              </div>
+              <button
+                type="button"
+                onClick={() => setCounts((p) => ({ ...p, [item.id]: 0 }))}
+                className="min-h-[36px] px-3 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold text-white cursor-pointer"
+              >
+                إعادة العد
+              </button>
             </div>
           )}
 
@@ -1335,7 +1236,7 @@ export const AdhkarView: React.FC = () => {
                 </button>
               ) : (
                 <span className="text-[11px] text-stone-400 dark:text-stone-500">
-                  اقرأ بهدوء واستعمل العداد الثابت بالأسفل
+                  اسحب يميناً أو يساراً للتنقل بين الأذكار
                 </span>
               )}
 
@@ -1385,30 +1286,215 @@ export const AdhkarView: React.FC = () => {
             )}
           </div>
         </div>
+
+        {/* Large Integrated Circular Counter at Bottom of Card (No Next/Prev Buttons) */}
+        <div className="shrink-0 border-t border-stone-100 dark:border-emerald-900/40 bg-stone-50/55 dark:bg-[#07130F]/70 px-4 py-2.5 sm:py-3.5">
+          <div className="flex items-center justify-center gap-5 sm:gap-8">
+            <button
+              type="button"
+              onClick={() => handleDecrementItem(item)}
+              disabled={doneCount === 0}
+              aria-label="إنقاص خطوة واحدة"
+              title="تراجع خطوة (-١)"
+              className="btn-secondary w-11 h-11 sm:w-12 sm:h-12 p-0 rounded-full text-stone-500 shrink-0 disabled:opacity-30"
+            >
+              <Undo2 className="w-4 h-4 sm:w-5 sm:h-5" />
+            </button>
+
+            <div className="relative flex items-center justify-center shrink-0">
+              <div
+                aria-hidden="true"
+                className={`pointer-events-none absolute w-32 h-32 sm:w-36 sm:h-36 rounded-full blur-xl transition-opacity duration-300 ${
+                  isComplete
+                    ? 'bg-[#D4AF37]/35 opacity-100'
+                    : progress > 0
+                      ? 'bg-[#D4AF37]/18 opacity-85'
+                      : 'bg-emerald-600/12 opacity-45'
+                }`}
+              />
+
+              <motion.button
+                type="button"
+                onClick={() => handleTap(item)}
+                disabled={isComplete}
+                whileTap={isComplete || shouldReduceMotion ? undefined : { scale: 0.94 }}
+                transition={{ duration: 0.12, ease: [0.16, 1, 0.3, 1] }}
+                aria-label={
+                  isComplete
+                    ? `تم إتمام الذكر (${item.count} من ${item.count})`
+                    : `عدّ الذكر (${doneCount} من ${item.count})`
+                }
+                className={`relative w-[132px] h-[132px] sm:w-[148px] sm:h-[148px] rounded-full flex items-center justify-center select-none focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#D4AF37]/70 ${
+                  isComplete ? 'cursor-default' : 'cursor-pointer'
+                }`}
+              >
+                {tapPulse?.id === item.id && !shouldReduceMotion && (
+                  <motion.span
+                    key={`ring-${item.id}-${tapPulse?.seq}`}
+                    initial={{ scale: 0.92, opacity: isComplete ? 0.78 : 0.5 }}
+                    animate={{ scale: isComplete ? 1.24 : 1.15, opacity: 0 }}
+                    transition={{
+                      duration: isComplete ? 0.45 : 0.25,
+                      ease: [0.16, 1, 0.3, 1],
+                    }}
+                    className="pointer-events-none absolute inset-1.5 rounded-full border-2 border-[#D4AF37]"
+                  />
+                )}
+
+                <svg
+                  className="w-full h-full -rotate-90 overflow-visible"
+                  viewBox={`0 0 ${DIAL_SVG_SIZE} ${DIAL_SVG_SIZE}`}
+                  aria-hidden="true"
+                >
+                  <defs>
+                    <linearGradient
+                      id={`${svgGradId}-${item.id}`}
+                      x1="0%"
+                      y1="0%"
+                      x2="100%"
+                      y2="100%"
+                    >
+                      <stop offset="0%" stopColor="#F8E39A" />
+                      <stop offset="50%" stopColor="#D4AF37" />
+                      <stop offset="100%" stopColor="#B48520" />
+                    </linearGradient>
+                  </defs>
+
+                  {ADHKAR_DIAL_TICKS.map((tick) => {
+                    const isLit = doneCount > 0 && tick.tickIdx < Math.round(progress * DIAL_TICK_COUNT);
+                    return (
+                      <line
+                        key={tick.tickIdx}
+                        x1={tick.x1}
+                        y1={tick.y1}
+                        x2={tick.x2}
+                        y2={tick.y2}
+                        stroke={isLit ? '#D4AF37' : 'currentColor'}
+                        strokeWidth={tick.isMajor ? 2 : 1.2}
+                        strokeLinecap="round"
+                        strokeOpacity={isLit ? 0.9 : 0.16}
+                        className={
+                          isLit
+                            ? 'transition-opacity duration-150'
+                            : 'text-stone-400 dark:text-emerald-200'
+                        }
+                      />
+                    );
+                  })}
+
+                  <circle
+                    cx={DIAL_CENTER}
+                    cy={DIAL_CENTER}
+                    r={DIAL_RADIUS}
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="8.5"
+                    className="text-stone-200/85 dark:text-emerald-950/90"
+                  />
+                  <circle
+                    cx={DIAL_CENTER}
+                    cy={DIAL_CENTER}
+                    r={DIAL_RADIUS}
+                    fill="none"
+                    stroke={`url(#${svgGradId}-${item.id})`}
+                    strokeWidth="8.5"
+                    strokeLinecap="round"
+                    strokeDasharray={DIAL_CIRCUMFERENCE}
+                    strokeDashoffset={DIAL_CIRCUMFERENCE * (1 - progress)}
+                    className={`transition-[stroke-dashoffset] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+                      progress > 0 ? '[filter:drop-shadow(0_0_6px_rgba(212,175,55,0.45))]' : ''
+                    }`}
+                  />
+
+                  {progress > 0 && progress < 1 && (
+                    <circle
+                      cx={DIAL_CENTER + DIAL_RADIUS * Math.cos(progress * Math.PI * 2)}
+                      cy={DIAL_CENTER + DIAL_RADIUS * Math.sin(progress * Math.PI * 2)}
+                      r={4.8}
+                      fill="#F9E7A8"
+                      stroke="#A67A19"
+                      strokeWidth="1.4"
+                      className="transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)]"
+                    />
+                  )}
+                </svg>
+
+                {/* Inner Tactile Medallion */}
+                <div
+                  className={`absolute inset-[13px] sm:inset-[15px] rounded-full flex flex-col items-center justify-center overflow-hidden transition-all duration-200 ${
+                    isComplete
+                      ? 'bg-gradient-to-b from-[#F2DA91] via-[#DDB856] to-[#C2932A] ring-2 ring-[#F7E39F] text-[#05291E] shadow-[0_12px_28px_-6px_rgba(212,175,55,0.5),inset_0_2px_4px_rgba(255,255,255,0.55)]'
+                      : 'bg-gradient-to-b from-[#0B6D53] via-[#064937] to-[#03291F] ring-1 ring-[#D4AF37]/40 text-white shadow-[0_12px_28px_-8px_rgba(5,65,49,0.55),inset_0_2px_5px_rgba(255,255,255,0.24),inset_0_-8px_14px_rgba(0,0,0,0.35)]'
+                  }`}
+                >
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_30%_20%,rgba(255,255,255,0.2),transparent_58%)]"
+                  />
+
+                  {tapPulse?.id === item.id && !isComplete && !shouldReduceMotion && (
+                    <motion.span
+                      key={`plus-${item.id}-${tapPulse?.seq}`}
+                      initial={{ y: 4, opacity: 0.92 }}
+                      animate={{ y: -11, opacity: 0 }}
+                      transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+                      aria-hidden="true"
+                      className="pointer-events-none absolute top-2.5 text-xs font-bold text-[#F5DF96] tabular-nums"
+                    >
+                      +١
+                    </motion.span>
+                  )}
+
+                  {isComplete ? (
+                    <>
+                      <Check className="relative z-10 w-9 h-9 sm:w-10 sm:h-10 stroke-[3]" />
+                      <span className="relative z-10 text-xs sm:text-sm font-bold leading-none mt-1 tabular-nums">
+                        تم · {toArabicDigits(item.count)}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <motion.span
+                        key={
+                          shouldReduceMotion ? 'static' : `cnt-${item.id}-${tapPulse?.seq ?? 0}`
+                        }
+                        initial={
+                          shouldReduceMotion || tapPulse?.id !== item.id ? false : { scale: 1.1 }
+                        }
+                        animate={{ scale: 1 }}
+                        transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
+                        className="relative z-10 text-4xl sm:text-5xl font-bold tabular-nums leading-none tracking-tight"
+                      >
+                        {toArabicDigits(doneCount)}
+                      </motion.span>
+                      <span className="relative z-10 text-xs font-semibold text-[#F3D98B] tabular-nums mt-1.5 leading-none">
+                        من {toArabicDigits(item.count)}
+                      </span>
+                    </>
+                  )}
+                </div>
+              </motion.button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setCounts((p) => ({ ...p, [item.id]: 0 }))}
+              disabled={doneCount === 0}
+              className="btn-secondary w-11 h-11 sm:w-12 sm:h-12 p-0 rounded-full text-stone-500 shrink-0 disabled:opacity-30"
+              title="إعادة العد"
+              aria-label="إعادة العد لهذا الذكر"
+            >
+              <RotateCcw className="w-4 h-4 sm:w-5 sm:h-5" />
+            </button>
+          </div>
+        </div>
       </div>
     );
   };
 
   const hasAnyProgressInCategory = items.some((it) => (counts[it.id] ?? 0) > 0);
-  const isFocusReaderViewport = Boolean(focusedItem) && !allCategoryCompleted;
-
-  // Stationary Tasbih-style dial math for the currently focused dhikr
-  const focusedDoneCount = focusedItem ? counts[focusedItem.id] ?? 0 : 0;
-  const focusedIsComplete = focusedItem ? focusedDoneCount >= focusedItem.count : false;
-  const focusedProgress =
-    focusedItem && focusedItem.count > 0 ? Math.min(1, focusedDoneCount / focusedItem.count) : 1;
-  const focusedIsPulsing = Boolean(focusedItem && tapPulse?.id === focusedItem.id);
-
-  const dialSvgSize = DIAL_SVG_SIZE;
-  const dialCenter = DIAL_CENTER;
-  const dialRadius = DIAL_RADIUS;
-  const dialCircumference = DIAL_CIRCUMFERENCE;
-  const dialDashOffset = dialCircumference * (1 - focusedProgress);
-  const dialTipAngle = focusedProgress * Math.PI * 2;
-  const dialTipX = dialCenter + dialRadius * Math.cos(dialTipAngle);
-  const dialTipY = dialCenter + dialRadius * Math.sin(dialTipAngle);
-  const dialLitTicks = Math.round(focusedProgress * DIAL_TICK_COUNT);
-  const dialTicks = ADHKAR_DIAL_TICKS;
+  const readingProgressPct =
+    items.length > 0 ? Math.min(100, Math.round(((safeFocusedIndex + 1) / items.length) * 100)) : 0;
 
   const topActionSlot =
     typeof document !== 'undefined' ? document.getElementById('adhkar-top-actions') : null;
@@ -1427,13 +1513,7 @@ export const AdhkarView: React.FC = () => {
   );
 
   return (
-    <div
-      className={
-        isFocusReaderViewport
-          ? 'max-w-3xl mx-auto h-[calc(100dvh-7.15rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] lg:h-[calc(100dvh-5.5rem)] [[data-fullscreen=true]_&]:h-[calc(100dvh-4.65rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] [[data-fullscreen=true]_&]:sm:h-[calc(100dvh-2.1rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] min-h-[340px] flex flex-col gap-2'
-          : 'max-w-3xl mx-auto space-y-3.5 sm:space-y-4'
-      }
-    >
+    <div className="max-w-3xl mx-auto h-[calc(100dvh-6.9rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] lg:h-[calc(100dvh-5.2rem)] [[data-fullscreen=true]_&]:h-[calc(100dvh-4.4rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] [[data-fullscreen=true]_&]:sm:h-[calc(100dvh-1.9rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] min-h-[380px] flex flex-col gap-2">
       {/* Portal Reset Control into Top Header Bar (or floating right bar in fullscreen) */}
       {topActionSlot ? (
         createPortal(contextualTopActions, topActionSlot)
@@ -1443,356 +1523,120 @@ export const AdhkarView: React.FC = () => {
         </div>
       )}
 
-      {/* Ultra-Slim Unboxed Header Line (Zero Count Clutter, Maximizes Reading Space) */}
-      <div className="shrink-0 flex items-center justify-between gap-2 px-0.5 py-0.5">
-        <div className="flex items-center gap-2 min-w-0">
-          <button
-            type="button"
-            onClick={exitToGrid}
-            className="btn-secondary min-h-[42px] px-3 text-xs shrink-0 whitespace-nowrap rounded-xl"
-          >
-            <ArrowRight className="w-3.5 h-3.5 shrink-0" />
-            <span>الأقسام</span>
-          </button>
-          <h1 className="text-sm sm:text-base font-bold text-emerald-950 dark:text-amber-200 truncate leading-tight">
-            {activeCategoryMeta?.label}
-          </h1>
-        </div>
-
-        <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => setShowReminders(true)}
-            aria-label="إعدادات الاهتزاز والانتقال التلقائي"
-            title="الاهتزاز والانتقال"
-            className="btn-secondary min-h-[42px] min-w-[42px] px-2.5 rounded-xl text-emerald-800 dark:text-amber-300 inline-flex items-center justify-center shrink-0"
-          >
-            <Smartphone className="w-4 h-4 shrink-0" />
-          </button>
-
-          {items.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setShowIndexSheet(true)}
-              aria-label="فهرس الأذكار"
-              className="btn-secondary min-h-[42px] px-3 rounded-xl text-xs font-bold text-emerald-900 dark:text-amber-200 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
-            >
-              <ListFilter className="w-3.5 h-3.5 text-emerald-700 dark:text-amber-300 shrink-0" />
-              <span>الفهرس</span>
-              <ChevronDown className="w-3.5 h-3.5 text-stone-400 shrink-0" />
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Card-Only Adhkar Reader */}
-      {items.length === 0 ? (
-        <div className="surface-card p-8 text-center text-sm text-stone-500">
-          لا توجد أذكار في هذا القسم حالياً.
-        </div>
-      ) : allCategoryCompleted ? (
-        <div
-          ref={completionRef}
-          className="rounded-2xl sm:rounded-3xl border border-amber-400/70 bg-gradient-to-br from-[#064E3B] via-[#043629] to-[#021C15] text-white p-6 sm:p-8 text-center space-y-5 shadow-xl"
-        >
-          <div className="w-14 h-14 mx-auto rounded-full bg-amber-300/15 border border-amber-300/50 flex items-center justify-center text-amber-300">
-            <Sparkles className="w-7 h-7" />
-          </div>
-
-          <div className="space-y-2 max-w-xl mx-auto">
-            <h2 className="text-xl sm:text-2xl font-bold text-amber-300">
-              ما شاء الله! أتممت {activeCategoryMeta?.label}
-            </h2>
-            <p className="text-sm sm:text-base text-emerald-50 leading-relaxed">
-              {ENCOURAGEMENT_BY_CATEGORY[selectedCategory]}
-            </p>
-            <p className="font-quran text-lg sm:text-xl text-amber-200 pt-1">
-              ﴿أَلَا بِذِكْرِ اللَّهِ تَطْمَئِنُّ الْقُلُوبُ﴾
-            </p>
-          </div>
-
-          <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-2">
+      {/* Slim Header + Index Progress Bar */}
+      <div className="shrink-0 space-y-1.5 px-0.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
               onClick={exitToGrid}
-              className="btn-secondary w-full sm:w-auto px-5 py-2.5 text-xs sm:text-sm"
+              className="btn-secondary min-h-[40px] px-3 text-xs shrink-0 whitespace-nowrap rounded-xl"
             >
-              <ArrowRight className="w-4 h-4 shrink-0" />
-              <span>العودة للأقسام</span>
+              <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+              <span>الأقسام</span>
             </button>
+            <h1 className="text-sm sm:text-base font-bold text-emerald-950 dark:text-amber-200 truncate leading-tight">
+              {activeCategoryMeta?.label}
+            </h1>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
-              onClick={handleResetCategory}
-              className="btn-secondary w-full sm:w-auto px-5 py-2.5 text-xs sm:text-sm"
+              onClick={() => setShowReminders(true)}
+              aria-label="إعدادات الاهتزاز"
+              title="إعدادات الاهتزاز"
+              className="btn-secondary min-h-[40px] min-w-[40px] px-2.5 rounded-xl text-emerald-800 dark:text-amber-300 inline-flex items-center justify-center shrink-0"
             >
-              <RotateCcw className="w-4 h-4 shrink-0" />
-              <span>إعادة القراءة</span>
+              <Smartphone className="w-4 h-4 shrink-0" />
             </button>
-            {nextCategoryMeta && nextCategoryMeta.id !== selectedCategory && (
+
+            {items.length > 0 && (
               <button
                 type="button"
-                onClick={() => enterCategory(nextCategoryMeta.id)}
-                className="btn-gold w-full sm:w-auto px-5 py-2.5 text-xs sm:text-sm"
+                onClick={() => setShowIndexSheet(true)}
+                aria-label="فهرس الأذكار"
+                className="btn-secondary min-h-[40px] px-3 rounded-xl text-xs font-bold text-emerald-900 dark:text-amber-200 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
               >
-                <span>التالي: {nextCategoryMeta.label}</span>
-                <ArrowLeft className="w-4 h-4 shrink-0" />
+                <ListFilter className="w-3.5 h-3.5 text-emerald-700 dark:text-amber-300 shrink-0" />
+                <span>الفهرس</span>
+                <ChevronDown className="w-3.5 h-3.5 text-stone-400 shrink-0" />
               </button>
             )}
           </div>
         </div>
-      ) : focusedItem ? (
-        <>
-          {/* Touch-Swipeable RTL Horizontal Scrollable Reading Deck */}
-          <div
-            ref={deckRef}
-            className="flex-1 min-h-0 flex items-stretch gap-3 overflow-x-auto snap-x snap-mandatory no-scrollbar"
-          >
-            {items.map((item, idx) => (
+
+        {/* Dhikr Position (e.g. ٥ من ٣٠) + Progress Bar */}
+        {items.length > 0 && (
+          <div className="space-y-1">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="font-bold text-emerald-950 dark:text-amber-200 tabular-nums">
+                {toArabicDigits(safeFocusedIndex + 1)} من {toArabicDigits(items.length)}
+              </span>
+              <span className="text-[11px] font-medium text-stone-500 dark:text-stone-400 tabular-nums">
+                {allCategoryCompleted
+                  ? '✓ اكتمل القسم بالكامل'
+                  : `مكتمل ${toArabicDigits(completedInCategory)} من ${toArabicDigits(items.length)} · اسحب للتنقل`}
+              </span>
+            </div>
+            <div className="h-1.5 w-full rounded-full bg-stone-200/90 dark:bg-emerald-950 overflow-hidden">
               <div
-                key={item.id}
-                data-slide-index={idx}
-                className="w-full h-full shrink-0 snap-center snap-always"
-              >
-                {renderFocusedDhikrCard(item)}
-              </div>
-            ))}
-          </div>
-
-          {/* Fixed Stationary Tasbih-Style Counter Dock */}
-          <div className="shrink-0 surface-card px-2.5 py-1.5 sm:px-5 sm:py-2.5">
-            <div className="flex items-center justify-between gap-1.5 sm:gap-3">
-              {/* Right Side: Previous + Reset (Fixed width symmetry) */}
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => jumpToSlide(safeFocusedIndex - 1)}
-                  disabled={safeFocusedIndex <= 0}
-                  aria-label="الذكر السابق"
-                  className="btn-secondary min-h-[44px] min-w-[44px] px-2.5 sm:px-3.5 text-xs rounded-2xl disabled:opacity-35"
-                >
-                  <ChevronRight className="w-4 h-4 shrink-0" />
-                  <span className="hidden sm:inline">السابق</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    clearAdvanceTimer();
-                    setCounts((p) => ({ ...p, [focusedItem.id]: 0 }));
-                  }}
-                  disabled={focusedDoneCount === 0}
-                  className="btn-secondary w-11 h-11 p-0 rounded-2xl text-stone-500 shrink-0 disabled:opacity-30"
-                  title="إعادة العد"
-                  aria-label="إعادة العد لهذا الذكر"
-                >
-                  <RotateCcw className="w-4 h-4" />
-                </button>
-              </div>
-
-              {/* Center Large Interactive Tasbih Bead Counter */}
-              <div className="relative flex items-center justify-center shrink-0">
-                <div
-                  aria-hidden="true"
-                  className={`pointer-events-none absolute w-24 h-24 sm:w-28 sm:h-28 md:w-32 md:h-32 rounded-full blur-xl transition-opacity duration-300 ${
-                    focusedIsComplete
-                      ? 'bg-[#D4AF37]/30 opacity-100'
-                      : focusedProgress > 0
-                        ? 'bg-[#D4AF37]/15 dark:bg-[#D4AF37]/20 opacity-85'
-                        : 'bg-emerald-600/10 opacity-40'
-                  }`}
-                />
-
-                <motion.button
-                  type="button"
-                  onClick={() => handleTap(focusedItem, safeFocusedIndex)}
-                  disabled={focusedIsComplete}
-                  whileTap={
-                    focusedIsComplete || shouldReduceMotion ? undefined : { scale: 0.94 }
-                  }
-                  transition={{ duration: 0.12, ease: [0.16, 1, 0.3, 1] }}
-                  aria-label={
-                    focusedIsComplete
-                      ? `تم إتمام الذكر (${focusedItem.count} من ${focusedItem.count})`
-                      : `عدّ الذكر (${focusedDoneCount} من ${focusedItem.count})`
-                  }
-                  className={`relative w-[104px] h-[104px] sm:w-[116px] sm:h-[116px] md:w-[132px] md:h-[132px] rounded-full flex items-center justify-center select-none focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#D4AF37]/70 ${
-                    focusedIsComplete ? 'cursor-default' : 'cursor-pointer'
-                  }`}
-                >
-                  {focusedIsPulsing && !shouldReduceMotion && (
-                    <motion.span
-                      key={`ring-${focusedItem.id}-${tapPulse?.seq}`}
-                      initial={{ scale: 0.92, opacity: focusedIsComplete ? 0.72 : 0.48 }}
-                      animate={{ scale: focusedIsComplete ? 1.24 : 1.16, opacity: 0 }}
-                      transition={{
-                        duration: focusedIsComplete ? 0.42 : 0.26,
-                        ease: [0.16, 1, 0.3, 1],
-                      }}
-                      className="pointer-events-none absolute inset-1.5 rounded-full border-2 border-[#D4AF37]"
-                    />
-                  )}
-
-                  <svg
-                    className="w-full h-full -rotate-90 overflow-visible"
-                    viewBox={`0 0 ${dialSvgSize} ${dialSvgSize}`}
-                    aria-hidden="true"
-                  >
-                    <defs>
-                      <linearGradient id={svgGradId} x1="0%" y1="0%" x2="100%" y2="100%">
-                        <stop offset="0%" stopColor="#F8E39A" />
-                        <stop offset="50%" stopColor="#D4AF37" />
-                        <stop offset="100%" stopColor="#B48520" />
-                      </linearGradient>
-                    </defs>
-
-                    {dialTicks.map((tick) => {
-                      const isLit = focusedDoneCount > 0 && tick.tickIdx < dialLitTicks;
-                      return (
-                        <line
-                          key={tick.tickIdx}
-                          x1={tick.x1}
-                          y1={tick.y1}
-                          x2={tick.x2}
-                          y2={tick.y2}
-                          stroke={isLit ? '#D4AF37' : 'currentColor'}
-                          strokeWidth={tick.isMajor ? 1.75 : 1.1}
-                          strokeLinecap="round"
-                          strokeOpacity={isLit ? 0.88 : 0.16}
-                          className={
-                            isLit
-                              ? 'transition-opacity duration-150'
-                              : 'text-stone-400 dark:text-emerald-200'
-                          }
-                        />
-                      );
-                    })}
-
-                    <circle
-                      cx={dialCenter}
-                      cy={dialCenter}
-                      r={dialRadius}
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="7.5"
-                      className="text-stone-200/85 dark:text-emerald-950/90"
-                    />
-                    <circle
-                      cx={dialCenter}
-                      cy={dialCenter}
-                      r={dialRadius}
-                      fill="none"
-                      stroke={`url(#${svgGradId})`}
-                      strokeWidth="7.5"
-                      strokeLinecap="round"
-                      strokeDasharray={dialCircumference}
-                      strokeDashoffset={dialDashOffset}
-                      className={`transition-[stroke-dashoffset] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] ${
-                        focusedProgress > 0
-                          ? '[filter:drop-shadow(0_0_5px_rgba(212,175,55,0.42))]'
-                          : ''
-                      }`}
-                    />
-
-                    {focusedProgress > 0 && focusedProgress < 1 && (
-                      <circle
-                        cx={dialTipX}
-                        cy={dialTipY}
-                        r={4.2}
-                        fill="#F9E7A8"
-                        stroke="#A67A19"
-                        strokeWidth="1.25"
-                        className="transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)]"
-                      />
-                    )}
-                  </svg>
-
-                  {/* Inner Tactile Medallion */}
-                  <div
-                    className={`absolute inset-[11px] sm:inset-[13px] rounded-full flex flex-col items-center justify-center overflow-hidden transition-all duration-200 ${
-                      focusedIsComplete
-                        ? 'bg-gradient-to-b from-[#F0D78C] via-[#DDB856] to-[#C4962E] ring-2 ring-[#F5DF96] text-[#05291E] shadow-[0_10px_24px_-6px_rgba(212,175,55,0.45),inset_0_2px_4px_rgba(255,255,255,0.5)]'
-                        : 'bg-gradient-to-b from-[#0B6D53] via-[#064937] to-[#03291F] ring-1 ring-[#D4AF37]/35 text-white shadow-[0_10px_24px_-8px_rgba(5,65,49,0.52),inset_0_2px_5px_rgba(255,255,255,0.22),inset_0_-8px_14px_rgba(0,0,0,0.35)]'
-                    }`}
-                  >
-                    <span
-                      aria-hidden="true"
-                      className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_30%_20%,rgba(255,255,255,0.18),transparent_58%)]"
-                    />
-
-                    {focusedIsPulsing && !focusedIsComplete && !shouldReduceMotion && (
-                      <motion.span
-                        key={`plus-${focusedItem.id}-${tapPulse?.seq}`}
-                        initial={{ y: 4, opacity: 0.9 }}
-                        animate={{ y: -9, opacity: 0 }}
-                        transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-                        aria-hidden="true"
-                        className="pointer-events-none absolute top-2 text-[10px] sm:text-[11px] font-bold text-[#F5DF96] tabular-nums"
-                      >
-                        +١
-                      </motion.span>
-                    )}
-
-                    {focusedIsComplete ? (
-                      <>
-                        <Check className="relative z-10 w-6 h-6 sm:w-7 sm:h-7 stroke-[2.75]" />
-                        <span className="relative z-10 text-[11px] sm:text-xs font-bold leading-none mt-1 tabular-nums">
-                          تم · {toArabicDigits(focusedItem.count)}
-                        </span>
-                      </>
-                    ) : (
-                      <>
-                        <motion.span
-                          key={
-                            shouldReduceMotion
-                              ? 'static'
-                              : `cnt-${focusedItem.id}-${tapPulse?.seq ?? 0}`
-                          }
-                          initial={
-                            shouldReduceMotion || !focusedIsPulsing ? false : { scale: 1.09 }
-                          }
-                          animate={{ scale: 1 }}
-                          transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
-                          className="relative z-10 text-2xl sm:text-3xl md:text-4xl font-bold tabular-nums leading-none tracking-tight"
-                        >
-                          {toArabicDigits(focusedDoneCount)}
-                        </motion.span>
-                        <span className="relative z-10 text-[10px] sm:text-[11px] font-medium text-[#F3D98B] tabular-nums mt-1 leading-none">
-                          من {toArabicDigits(focusedItem.count)}
-                        </span>
-                      </>
-                    )}
-                  </div>
-                </motion.button>
-              </div>
-
-              {/* Left Side: Undo (-1) + Next */}
-              <div className="flex items-center justify-end gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => handleDecrementItem(focusedItem)}
-                  disabled={focusedDoneCount === 0}
-                  aria-label="إنقاص خطوة واحدة"
-                  title="تراجع خطوة (-١)"
-                  className="btn-secondary w-11 h-11 p-0 rounded-2xl text-stone-500 shrink-0 disabled:opacity-30"
-                >
-                  <Undo2 className="w-4 h-4" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => jumpToSlide(safeFocusedIndex + 1)}
-                  disabled={safeFocusedIndex >= items.length - 1}
-                  aria-label="الذكر التالي"
-                  className="btn-secondary min-h-[44px] min-w-[44px] px-2.5 sm:px-3.5 text-xs rounded-2xl disabled:opacity-35"
-                >
-                  <span className="hidden sm:inline">التالي</span>
-                  <ChevronLeft className="w-4 h-4 shrink-0" />
-                </button>
-              </div>
+                className="h-full rounded-full bg-gradient-to-l from-[#D4AF37] to-[#064E3B] transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]"
+                style={{ width: `${readingProgressPct}%` }}
+              />
             </div>
           </div>
-        </>
-      ) : null}
+        )}
+
+        {/* Calm Non-Intrusive Completion Bar (User stays on card and keeps ✓ visible) */}
+        {allCategoryCompleted && (
+          <div className="rounded-xl border border-amber-400/55 bg-gradient-to-l from-[#064E3B] to-[#043629] text-white px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#F5DF96]">
+              <Sparkles className="w-3.5 h-3.5 shrink-0" />
+              <span>ما شاء الله! أتممت {activeCategoryMeta?.label}</span>
+            </span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={handleResetCategory}
+                className="min-h-[34px] px-2.5 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-semibold text-white cursor-pointer"
+              >
+                إعادة الكل
+              </button>
+              <button
+                type="button"
+                onClick={exitToGrid}
+                className="min-h-[34px] px-2.5 rounded-lg bg-[#D4AF37] hover:bg-[#E2C258] text-[11px] font-bold text-[#05291E] cursor-pointer"
+              >
+                الأقسام
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Full-Screen RTL Swipeable Card Deck (1 Card per Screen, Smooth Snap) */}
+      {items.length === 0 ? (
+        <div className="surface-card p-8 text-center text-sm text-stone-500">
+          لا توجد أذكار في هذا القسم حالياً.
+        </div>
+      ) : (
+        <div
+          ref={deckRef}
+          dir="rtl"
+          className="flex-1 min-h-0 flex items-stretch gap-3 overflow-x-auto overscroll-x-contain snap-x snap-mandatory scroll-smooth no-scrollbar"
+        >
+          {items.map((item, idx) => (
+            <div
+              key={item.id}
+              data-slide-index={idx}
+              className="w-full h-full shrink-0 snap-center snap-always"
+            >
+              {renderFocusedDhikrCard(item)}
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* Interactive Category Adhkar Index BottomSheet */}
       <BottomSheet

@@ -78636,28 +78636,61 @@ var QuranMushafView = () => {
 		scrollStartPage,
 		scrollVisiblePages
 	]);
+	const trackedPageRef = (0, import_react.useRef)(currentPage);
+	(0, import_react.useEffect)(() => {
+		trackedPageRef.current = currentPage;
+	}, [currentPage]);
 	(0, import_react.useEffect)(() => {
 		if (readingMode !== "scroll") return;
-		const elements = document.querySelectorAll("[data-mushaf-page]");
-		if (elements.length === 0) return;
-		const obs = new IntersectionObserver((entries) => {
-			const visible = entries.find((e) => e.isIntersecting);
-			if (!visible) return;
-			const p = Number(visible.target.dataset.mushafPage);
-			if (p && p !== currentPage) {
-				setPageState((prev) => prev.page === p ? prev : {
-					page: p,
-					direction: p >= prev.page ? 1 : -1
+		let rafId = 0;
+		const measureActivePage = () => {
+			rafId = 0;
+			if (isPrependingRef.current) return;
+			const elements = document.querySelectorAll("[data-mushaf-page]");
+			if (elements.length === 0) return;
+			const anchorY = Math.min(Math.max(window.innerHeight * .32, 160), 260);
+			let chosenPage = null;
+			let bestDistance = Number.POSITIVE_INFINITY;
+			elements.forEach((el) => {
+				const p = Number(el.dataset.mushafPage);
+				if (!p) return;
+				const rect = el.getBoundingClientRect();
+				if (rect.top <= anchorY && rect.bottom >= anchorY) {
+					chosenPage = p;
+					bestDistance = 0;
+					return;
+				}
+				const distance = rect.bottom < anchorY ? anchorY - rect.bottom : rect.top - anchorY;
+				if (distance < bestDistance) {
+					bestDistance = distance;
+					chosenPage = p;
+				}
+			});
+			if (chosenPage !== null && chosenPage !== trackedPageRef.current) {
+				const nextPage = chosenPage;
+				trackedPageRef.current = nextPage;
+				setPageState((prev) => prev.page === nextPage ? prev : {
+					page: nextPage,
+					direction: nextPage >= prev.page ? 1 : -1
 				});
-				scheduleLastReadSave(p);
+				scheduleLastReadSave(nextPage);
 			}
-		}, { rootMargin: "-20% 0px -65% 0px" });
-		elements.forEach((el) => obs.observe(el));
-		return () => obs.disconnect();
+		};
+		const scheduleMeasure = () => {
+			if (rafId) return;
+			rafId = window.requestAnimationFrame(measureActivePage);
+		};
+		scheduleMeasure();
+		window.addEventListener("scroll", scheduleMeasure, { passive: true });
+		window.addEventListener("resize", scheduleMeasure, { passive: true });
+		return () => {
+			if (rafId) window.cancelAnimationFrame(rafId);
+			window.removeEventListener("scroll", scheduleMeasure);
+			window.removeEventListener("resize", scheduleMeasure);
+		};
 	}, [
 		readingMode,
 		renderedPages,
-		currentPage,
 		scheduleLastReadSave
 	]);
 	(0, import_react.useEffect)(() => {
@@ -78682,6 +78715,7 @@ var QuranMushafView = () => {
 	const activePageData = mushafPages[currentPage - 1];
 	const activeSurahNumber = activePageData?.primarySurah.number ?? profile.lastReadSurah ?? 1;
 	const activeSurahName = activePageData?.surahNames[0] ?? "سُورَةُ ٱلْفَاتِحَةِ";
+	const activeHeaderSurahLabel = activePageData?.surahNames.length ? activePageData.surahNames.join(" · ") : activeSurahName;
 	const activeJuz = activePageData?.juz ?? profile.lastReadJuz ?? 1;
 	activePageData?.hizb;
 	const canPlayActiveSurah = !selectedReciter.availableSurahs?.length || selectedReciter.availableSurahs.includes(activeSurahNumber);
@@ -79115,7 +79149,7 @@ var QuranMushafView = () => {
 											e.stopPropagation();
 											handleSelectAyah(seg.surah, ayah);
 										},
-										className: `cursor-pointer rounded-lg px-0.5 transition-colors ${isHighlighted ? isDarkPaper ? "bg-amber-400/30 text-amber-100 ring-1 ring-amber-300/60" : "bg-amber-200/85 text-emerald-950 ring-1 ring-amber-500/60" : isSelected ? isDarkPaper ? "bg-emerald-800/65 text-amber-100" : "bg-emerald-100/95 text-emerald-950" : isLastRead ? isDarkPaper ? "bg-amber-400/15" : "bg-amber-100/75" : "hover:bg-emerald-500/10"}`,
+										className: `scroll-mt-36 cursor-pointer rounded-lg px-0.5 transition-colors ${isHighlighted ? isDarkPaper ? "bg-amber-400/30 text-amber-100 ring-1 ring-amber-300/60" : "bg-amber-200/85 text-emerald-950 ring-1 ring-amber-500/60" : isSelected ? isDarkPaper ? "bg-emerald-800/65 text-amber-100" : "bg-emerald-100/95 text-emerald-950" : isLastRead ? isDarkPaper ? "bg-amber-400/15" : "bg-amber-100/75" : "hover:bg-emerald-500/10"}`,
 										children: [
 											displayText,
 											" ",
@@ -79210,109 +79244,122 @@ var QuranMushafView = () => {
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 		className: "space-y-2 sm:space-y-3",
 		children: [
-			!immersiveMode && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-				className: "max-w-3xl mx-auto flex items-center justify-between gap-1.5 px-0.5 sm:px-1",
-				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-					type: "button",
-					onClick: () => {
-						setFihrisTab("surahs");
-						setShowFihris(true);
-					},
-					"aria-label": "فهرس السور والأجزاء والصفحات",
-					className: "group min-w-0 flex-1 flex items-center gap-2 rounded-2xl bg-white/95 dark:bg-[#0B1914]/95 border border-stone-200/90 dark:border-emerald-900/60 px-3 py-1.5 min-h-[42px] shadow-[0_2px_10px_-4px_rgba(6,78,59,0.1)] hover:border-emerald-700/45 dark:hover:border-amber-400/45 active:scale-[0.985] transition-all cursor-pointer",
-					children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "min-w-0 text-right",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "flex items-center gap-1 min-w-0",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-								className: "font-quran text-base sm:text-lg font-bold text-emerald-950 dark:text-amber-200 truncate leading-[1.45]",
-								children: activeSurahName
-							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ChevronDown, { className: "w-3.5 h-3.5 text-emerald-700 dark:text-amber-300 shrink-0 transition-transform group-hover:translate-y-0.5" })]
-						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
-							className: "text-[11px] text-stone-500 dark:text-stone-400 tabular-nums truncate leading-tight",
-							children: [
-								"ج ",
-								toArabicIndic(activeJuz),
-								" · ص ",
-								toArabicIndic(currentPage),
-								" / ",
-								toArabicIndic(totalPages)
-							]
-						})]
-					})
-				}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					className: "flex items-center gap-1 shrink-0",
-					children: [
-						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-							type: "button",
-							onClick: () => setShowSearchModal(true),
-							"aria-label": "البحث في القرآن الكريم",
-							title: "البحث في القرآن الكريم",
-							className: "h-10 px-2.5 rounded-2xl border border-emerald-700/25 dark:border-amber-400/35 bg-emerald-50/90 dark:bg-emerald-950/60 text-emerald-900 dark:text-amber-200 hover:bg-emerald-100/80 dark:hover:bg-emerald-900/60 flex items-center gap-1 transition-colors cursor-pointer shrink-0 text-xs font-bold",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Search, { className: "w-4 h-4 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "بحث" })]
-						}),
-						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-							type: "button",
-							disabled: !canPlayActiveSurah,
-							onClick: () => {
-								if (isActiveSurahPlaying) togglePlayPause();
-								else playSurahAudio(selectedReciter, activeSurahNumber, activeSurahName);
-							},
-							"aria-label": isActiveSurahPlaying ? "إيقاف تلاوة السورة" : `تشغيل ${activeSurahName}`,
-							title: canPlayActiveSurah ? `${isActiveSurahPlaying ? "إيقاف" : "استماع"} بصوت ${selectedReciter.name}` : `السورة غير متوفرة بصوت ${selectedReciter.name}`,
-							className: `w-10 h-10 rounded-2xl border flex items-center justify-center transition-all cursor-pointer shrink-0 disabled:opacity-45 ${isActiveSurahPlaying ? "border-amber-400/80 bg-gradient-to-b from-[#EBD082] to-[#C89E3B] text-[#05291E] shadow-sm" : "border-stone-200/90 dark:border-emerald-900/60 bg-white/95 dark:bg-[#0B1914]/95 text-emerald-800 dark:text-amber-300 hover:bg-stone-50 dark:hover:bg-[#10241D]"}`,
-							children: isActiveSurahPlaying ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Pause, { className: "w-4 h-4 fill-current" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Play, { className: "w-4 h-4 fill-current" })
-						}),
-						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+			!immersiveMode && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+				className: "sticky top-[calc(3rem+env(safe-area-inset-top))] lg:top-[calc(3.5rem+env(safe-area-inset-top))] [[data-fullscreen=true]_&]:top-0 [[data-fullscreen=true]_&]:pt-[max(0.5rem,env(safe-area-inset-top))] [[data-fullscreen=true]_&]:pl-16 z-20 -mx-3 sm:-mx-6 lg:-mx-8 px-3 sm:px-6 lg:px-8 pt-1.5 pb-1.5 bg-[#F6F4EE]/95 dark:bg-[#050E0B]/95 backdrop-blur-md border-b border-stone-200/75 dark:border-emerald-900/45 shadow-[0_6px_18px_-14px_rgba(6,78,59,0.28)]",
+				children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "max-w-3xl mx-auto space-y-1.5",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "flex items-center justify-between gap-1.5 px-0.5 sm:px-1",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 							type: "button",
 							onClick: () => {
-								setFihrisTab("bookmarks");
+								setFihrisTab("surahs");
 								setShowFihris(true);
 							},
-							"aria-label": "العلامات المرجعية",
-							title: "العلامات المرجعية",
-							className: "relative w-10 h-10 rounded-2xl border border-stone-200/90 dark:border-emerald-900/60 bg-white/95 dark:bg-[#0B1914]/95 text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-[#10241D] hidden sm:flex items-center justify-center transition-colors cursor-pointer shrink-0",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Bookmark, { className: "w-4 h-4" }), bookmarks.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-								className: "absolute -top-1 -left-1 min-w-[18px] h-[18px] px-1 rounded-full bg-emerald-700 dark:bg-amber-400 text-white dark:text-emerald-950 text-[10px] font-bold flex items-center justify-center tabular-nums",
-								children: toArabicIndic(bookmarks.length)
-							})]
-						}),
-						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-							type: "button",
-							onClick: () => setImmersiveMode(true),
-							"aria-label": "إخفاء الأشرطة لتوسيع مساحة القراءة",
-							title: "إخفاء الأشرطة للقراءة الغامرة",
-							className: "w-10 h-10 rounded-2xl border border-stone-200/90 dark:border-emerald-900/60 bg-white/95 dark:bg-[#0B1914]/95 text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-[#10241D] flex items-center justify-center transition-colors cursor-pointer shrink-0",
-							children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Eye, { className: "w-4 h-4" })
-						}),
-						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-							type: "button",
-							onClick: () => setShowSettingsSheet(true),
-							"aria-label": "إعدادات القراءة والمظهر",
-							title: "إعدادات القراءة والمظهر",
-							className: "w-10 h-10 rounded-2xl border border-stone-200/90 dark:border-emerald-900/60 bg-white/95 dark:bg-[#0B1914]/95 text-stone-700 dark:text-amber-300 hover:bg-stone-50 dark:hover:bg-[#10241D] flex items-center justify-center transition-colors cursor-pointer shrink-0",
-							children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(SlidersHorizontal, { className: "w-4 h-4" })
+							"aria-label": "فهرس السور والأجزاء والصفحات",
+							className: "group min-w-0 flex-1 flex items-center gap-2 rounded-2xl bg-white/95 dark:bg-[#0B1914]/95 border border-stone-200/90 dark:border-emerald-900/60 px-3 py-1.5 min-h-[42px] shadow-[0_2px_10px_-4px_rgba(6,78,59,0.1)] hover:border-emerald-700/45 dark:hover:border-amber-400/45 active:scale-[0.985] transition-all cursor-pointer",
+							children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "min-w-0 text-right",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "flex items-center gap-1 min-w-0",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: "font-quran text-base sm:text-lg font-bold text-emerald-950 dark:text-amber-200 truncate leading-[1.45]",
+										children: activeHeaderSurahLabel
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ChevronDown, { className: "w-3.5 h-3.5 text-emerald-700 dark:text-amber-300 shrink-0 transition-transform group-hover:translate-y-0.5" })]
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+									className: "text-[11px] text-stone-500 dark:text-stone-400 tabular-nums truncate leading-tight",
+									children: [
+										"ج ",
+										toArabicIndic(activeJuz),
+										" · ص ",
+										toArabicIndic(currentPage),
+										" / ",
+										toArabicIndic(totalPages)
+									]
+								})]
+							})
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "flex items-center gap-1 shrink-0",
+							children: [
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+									type: "button",
+									onClick: () => setShowSearchModal(true),
+									"aria-label": "البحث في القرآن الكريم",
+									title: "البحث في القرآن الكريم",
+									className: "h-10 px-2.5 rounded-2xl border border-emerald-700/25 dark:border-amber-400/35 bg-emerald-50/90 dark:bg-emerald-950/60 text-emerald-900 dark:text-amber-200 hover:bg-emerald-100/80 dark:hover:bg-emerald-900/60 flex items-center gap-1 transition-colors cursor-pointer shrink-0 text-xs font-bold",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Search, { className: "w-4 h-4 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "بحث" })]
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+									type: "button",
+									disabled: !canPlayActiveSurah,
+									onClick: () => {
+										if (isActiveSurahPlaying) togglePlayPause();
+										else playSurahAudio(selectedReciter, activeSurahNumber, activeSurahName);
+									},
+									"aria-label": isActiveSurahPlaying ? "إيقاف تلاوة السورة" : `تشغيل ${activeSurahName}`,
+									title: canPlayActiveSurah ? `${isActiveSurahPlaying ? "إيقاف" : "استماع"} بصوت ${selectedReciter.name}` : `السورة غير متوفرة بصوت ${selectedReciter.name}`,
+									className: `w-10 h-10 rounded-2xl border flex items-center justify-center transition-all cursor-pointer shrink-0 disabled:opacity-45 ${isActiveSurahPlaying ? "border-amber-400/80 bg-gradient-to-b from-[#EBD082] to-[#C89E3B] text-[#05291E] shadow-sm" : "border-stone-200/90 dark:border-emerald-900/60 bg-white/95 dark:bg-[#0B1914]/95 text-emerald-800 dark:text-amber-300 hover:bg-stone-50 dark:hover:bg-[#10241D]"}`,
+									children: isActiveSurahPlaying ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Pause, { className: "w-4 h-4 fill-current" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Play, { className: "w-4 h-4 fill-current" })
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+									type: "button",
+									onClick: () => {
+										setFihrisTab("bookmarks");
+										setShowFihris(true);
+									},
+									"aria-label": "العلامات المرجعية",
+									title: "العلامات المرجعية",
+									className: "relative w-10 h-10 rounded-2xl border border-stone-200/90 dark:border-emerald-900/60 bg-white/95 dark:bg-[#0B1914]/95 text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-[#10241D] hidden sm:flex items-center justify-center transition-colors cursor-pointer shrink-0",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Bookmark, { className: "w-4 h-4" }), bookmarks.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: "absolute -top-1 -left-1 min-w-[18px] h-[18px] px-1 rounded-full bg-emerald-700 dark:bg-amber-400 text-white dark:text-emerald-950 text-[10px] font-bold flex items-center justify-center tabular-nums",
+										children: toArabicIndic(bookmarks.length)
+									})]
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+									type: "button",
+									onClick: () => setImmersiveMode(true),
+									"aria-label": "إخفاء الأشرطة لتوسيع مساحة القراءة",
+									title: "إخفاء الأشرطة للقراءة الغامرة",
+									className: "w-10 h-10 rounded-2xl border border-stone-200/90 dark:border-emerald-900/60 bg-white/95 dark:bg-[#0B1914]/95 text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-[#10241D] flex items-center justify-center transition-colors cursor-pointer shrink-0",
+									children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Eye, { className: "w-4 h-4" })
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+									type: "button",
+									onClick: () => setShowSettingsSheet(true),
+									"aria-label": "إعدادات القراءة والمظهر",
+									title: "إعدادات القراءة والمظهر",
+									className: "w-10 h-10 rounded-2xl border border-stone-200/90 dark:border-emerald-900/60 bg-white/95 dark:bg-[#0B1914]/95 text-stone-700 dark:text-amber-300 hover:bg-stone-50 dark:hover:bg-[#10241D] flex items-center justify-center transition-colors cursor-pointer shrink-0",
+									children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(SlidersHorizontal, { className: "w-4 h-4" })
+								})
+							]
+						})]
+					}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+						className: "px-0.5",
+						children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+							className: "h-1 w-full rounded-full bg-stone-200/80 dark:bg-emerald-950 overflow-hidden",
+							children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+								className: "h-full bg-gradient-to-l from-[#09644C] to-[#C89E3B] dark:from-[#EBD082] dark:to-[#09644C] transition-all duration-300",
+								style: { width: `${Math.min(100, Math.round(currentPage / totalPages * 100))}%` }
+							})
 						})
-					]
-				})]
+					})]
+				})
 			}),
 			immersiveMode && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 				className: "fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] lg:bottom-5 left-1/2 -translate-x-1/2 z-30",
 				children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 					type: "button",
 					onClick: () => setImmersiveMode(false),
-					className: "inline-flex items-center gap-2 rounded-full border border-amber-400/50 bg-[#05291E]/90 text-amber-200 backdrop-blur-md px-4 py-2 text-xs font-semibold shadow-xl cursor-pointer active:scale-95 transition-transform whitespace-nowrap",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(EyeOff, { className: "w-3.5 h-3.5 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: ["إظهار الأدوات · ص ", toArabicIndic(currentPage)] })]
-				})
-			}),
-			!immersiveMode && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-				className: "max-w-3xl mx-auto px-1",
-				children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-					className: "h-1 w-full rounded-full bg-stone-200/80 dark:bg-emerald-950 overflow-hidden",
-					children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-						className: "h-full bg-gradient-to-l from-[#09644C] to-[#C89E3B] dark:from-[#EBD082] dark:to-[#09644C] transition-all duration-300",
-						style: { width: `${Math.min(100, Math.round(currentPage / totalPages * 100))}%` }
-					})
+					className: "inline-flex items-center gap-2 rounded-full border border-amber-400/50 bg-[#05291E]/90 text-amber-200 backdrop-blur-md px-4 py-2 text-xs font-semibold shadow-xl cursor-pointer active:scale-95 transition-transform whitespace-nowrap max-w-[92vw]",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(EyeOff, { className: "w-3.5 h-3.5 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+						className: "truncate",
+						children: [
+							activeSurahName,
+							" · ص ",
+							toArabicIndic(currentPage),
+							" · إظهار الأدوات"
+						]
+					})]
 				})
 			}),
 			readingMode === "scroll" && scrollStartPage > 1 && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
@@ -82249,20 +82296,6 @@ var RecitersView = () => {
 };
 // src/components/sections/AdhkarView.tsx
 var import_react_dom = require_react_dom();
-var ENCOURAGEMENT_BY_CATEGORY = {
-	morning: "هنيئاً لك إتمام أذكار الصباح! بارك الله لك في يومك، وحفظك بحفظه، وأنزل السكينة والطمأنينة على قلبك.",
-	evening: "ما شاء الله! أتممت أذكار المساء كاملة. أدام الله عليك ستره وعافيته، وجعل ليلتك هانئة مطمئنة بذكره.",
-	after_prayer: "تقبّل الله صلاتك وذكرك! دمتم على صلةٍ دائمةٍ بالله، وكتب لك بهذه التسبيحات أجراً عظيماً.",
-	sleep: "أتممت أذكار النوم بحمد الله. نامَت عيناك في حفظ الله وأمانه، وجعل الله لك فيها راحةً وعافية.",
-	wakeup: "بارك الله في صباحك ويقظتك! استهللت يومك بحمد الله وذكره، فجعل الله يومك كله خيراً وبركة.",
-	travel: "يسّر الله أمرك وسفرك، وصحبك في الحلّ والترحال، وردّك سالماً غانماً بحفظه وكرمه.",
-	quran_sunnah: "هنيئاً لك هذا الذكر الطيب من جوامع القرآن والسنة! رزقك الله القبول والإجابة والطمأنينة.",
-	friday: "بارك الله جمعتك وتقبّل صلاتك على النبي ﷺ، ورفع بها درجاتك وغفر ذنوبك.",
-	ramadan: "تقبّل الله منك صالح الأعمال والدعاء في هذا الشهر المبارك، وكتبك من الفائزين برحمته.",
-	hajj: "لبّيت وذكرت فأحسنت! كتب الله لك القبول واليسر، وتقبّل طاعتك بأحسن قبول.",
-	occasions: "بارك الله لك في كل حين، وجعل لسانك رطباً بذكره وشكره في السراء والضراء.",
-	madhhab_specific: "هنيئاً لك إتمام هذه الأوراد المأثورة! ثبتك الله على الطاعة، وبارك لك في علمك وعملك."
-};
 var CATEGORY_VISUALS = {
 	morning: {
 		icon: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Sunrise, { className: "w-5 h-5" }),
@@ -82325,15 +82358,15 @@ var CATEGORY_VISUALS = {
 		subtitle: "أوراد وتعقيبات مخصصة للمذهب"
 	}
 };
-var DIAL_SVG_SIZE = 156;
+var DIAL_SVG_SIZE = 180;
 var DIAL_CENTER = DIAL_SVG_SIZE / 2;
-var DIAL_RADIUS = 64;
+var DIAL_RADIUS = 74;
 var DIAL_CIRCUMFERENCE = 2 * Math.PI * DIAL_RADIUS;
 var DIAL_TICK_COUNT$1 = 33;
 var ADHKAR_DIAL_TICKS = Array.from({ length: DIAL_TICK_COUNT$1 }, (_, tickIdx) => {
 	const angle = tickIdx / DIAL_TICK_COUNT$1 * Math.PI * 2;
-	const innerR = 71;
-	const outerR = tickIdx % 11 === 0 ? 76 : 74;
+	const innerR = 82;
+	const outerR = tickIdx % 11 === 0 ? 88 : 85.5;
 	return {
 		tickIdx,
 		x1: DIAL_CENTER + innerR * Math.cos(angle),
@@ -82347,7 +82380,6 @@ function normalizeArabicSearch(text) {
 	return text.replace(/[\u064B-\u065F\u0670\u06D6-\u06ED]/g, "").replace(/[أإآٱ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه").toLowerCase().trim();
 }
 var ADHKAR_COUNTS_KEY = "sakina_adhkar_counts_v1";
-var ADHKAR_AUTO_ADVANCE_KEY = "sakina_adhkar_auto_advance_v1";
 function loadAdhkarCounts() {
 	try {
 		const raw = localStorage.getItem(ADHKAR_COUNTS_KEY);
@@ -82364,13 +82396,6 @@ function loadAdhkarCounts() {
 		return {};
 	}
 }
-function loadAdhkarAutoAdvance() {
-	try {
-		return localStorage.getItem(ADHKAR_AUTO_ADVANCE_KEY) === "true";
-	} catch {
-		return false;
-	}
-}
 var AdhkarView = () => {
 	const { profile, updateProfile, favorites, toggleFavorite, setActiveSection, testAdhkarReminder } = useApp();
 	const shouldReduceMotion = useReducedMotion();
@@ -82380,7 +82405,6 @@ var AdhkarView = () => {
 	const [selectedCategory, setSelectedCategory] = (0, import_react.useState)(null);
 	const [focusedIndex, setFocusedIndex] = (0, import_react.useState)(0);
 	const [counts, setCounts] = (0, import_react.useState)(() => loadAdhkarCounts());
-	const [autoAdvance, setAutoAdvance] = (0, import_react.useState)(() => loadAdhkarAutoAdvance());
 	const [hapticIntensity, setHapticIntensity] = (0, import_react.useState)(() => loadHapticIntensity(profile.vibrateEnabled !== false));
 	const [hapticSupport, setHapticSupport] = (0, import_react.useState)(() => getHapticSupportStatus());
 	const audioRef = (0, import_react.useRef)(null);
@@ -82394,18 +82418,11 @@ var AdhkarView = () => {
 	const [expandedFadlIds, setExpandedFadlIds] = (0, import_react.useState)({});
 	const [cardPayload, setCardPayload] = (0, import_react.useState)(null);
 	const deckRef = (0, import_react.useRef)(null);
-	const completionRef = (0, import_react.useRef)(null);
-	const advanceTimerRef = (0, import_react.useRef)(null);
 	(0, import_react.useEffect)(() => {
 		try {
 			localStorage.setItem(ADHKAR_COUNTS_KEY, JSON.stringify(counts));
 		} catch {}
 	}, [counts]);
-	(0, import_react.useEffect)(() => {
-		try {
-			localStorage.setItem(ADHKAR_AUTO_ADVANCE_KEY, String(autoAdvance));
-		} catch {}
-	}, [autoAdvance]);
 	(0, import_react.useEffect)(() => {
 		let active = true;
 		resolveHapticSupportStatus().then((status) => {
@@ -82433,12 +82450,6 @@ var AdhkarView = () => {
 			setReminderFeedback(ok ? "تم تحديث شدة الاهتزاز ✓" : getHapticSupportStatus().message);
 		} else setReminderFeedback("تم إيقاف الاهتزاز.");
 	};
-	const clearAdvanceTimer = () => {
-		if (advanceTimerRef.current !== null) {
-			window.clearTimeout(advanceTimerRef.current);
-			advanceTimerRef.current = null;
-		}
-	};
 	const scrollToDeckSlide = (index, instant = false) => {
 		const deck = deckRef.current;
 		if (!deck) return;
@@ -82464,7 +82475,6 @@ var AdhkarView = () => {
 		});
 		return () => {
 			unregister();
-			clearAdvanceTimer();
 			stopAudioRef.current();
 		};
 	}, []);
@@ -82517,7 +82527,7 @@ var AdhkarView = () => {
 	const completedInCategory = (0, import_react.useMemo)(() => items.filter((it) => (counts[it.id] ?? 0) >= it.count).length, [items, counts]);
 	const allCategoryCompleted = items.length > 0 && completedInCategory === items.length;
 	(0, import_react.useEffect)(() => {
-		if (!selectedCategory || allCategoryCompleted) return;
+		if (!selectedCategory) return;
 		const deck = deckRef.current;
 		if (!deck) return;
 		const rafId = window.requestAnimationFrame(() => {
@@ -82537,20 +82547,15 @@ var AdhkarView = () => {
 			if (bestIdx >= 0) setFocusedIndex((prev) => prev === bestIdx ? prev : bestIdx);
 		}, {
 			root: deck,
-			threshold: [.55, .75]
+			threshold: [.5, .75]
 		});
 		Array.from(deck.children).forEach((child) => observer.observe(child));
 		return () => {
 			window.cancelAnimationFrame(rafId);
 			observer.disconnect();
 		};
-	}, [
-		selectedCategory,
-		allCategoryCompleted,
-		items.length
-	]);
+	}, [selectedCategory, items.length]);
 	const enterCategory = (catId, targetDhikrId) => {
-		clearAdvanceTimer();
 		stopAudio();
 		const catItems = itemsByCategory.get(catId) ?? [];
 		let initialIdx = 0;
@@ -82569,7 +82574,6 @@ var AdhkarView = () => {
 		});
 	};
 	const exitToGrid = () => {
-		clearAdvanceTimer();
 		stopAudio();
 		setShowIndexSheet(false);
 		setSelectedCategory(null);
@@ -82626,7 +82630,7 @@ var AdhkarView = () => {
 		}
 	};
 	const activeCategoryMeta = visibleCategories.find((c) => c.id === selectedCategory);
-	const nextCategoryMeta = (0, import_react.useMemo)(() => {
+	(0, import_react.useMemo)(() => {
 		if (!selectedCategory || visibleCategories.length === 0) return visibleCategories[0];
 		const idx = visibleCategories.findIndex((c) => c.id === selectedCategory);
 		if (idx === -1) return visibleCategories[0];
@@ -82638,7 +82642,7 @@ var AdhkarView = () => {
 		setFocusedIndex(clamped);
 		scrollToDeckSlide(clamped);
 	};
-	const handleTap = (item, index) => {
+	const handleTap = (item) => {
 		const current = counts[item.id] ?? 0;
 		if (current >= item.count) return;
 		const nextCount = current + 1;
@@ -82668,21 +82672,9 @@ var AdhkarView = () => {
 			id: item.id,
 			seq: (prev?.seq ?? 0) + 1
 		}));
-		if (isJustCompleted && autoAdvance) {
-			clearAdvanceTimer();
-			const nextAfterIdx = items.findIndex((candidate, cIdx) => cIdx > index && (updatedCounts[candidate.id] ?? 0) < candidate.count);
-			const nextWrapIdx = nextAfterIdx >= 0 ? nextAfterIdx : items.findIndex((candidate, cIdx) => cIdx < index && (updatedCounts[candidate.id] ?? 0) < candidate.count);
-			advanceTimerRef.current = window.setTimeout(() => {
-				if (nextWrapIdx >= 0) {
-					setFocusedIndex(nextWrapIdx);
-					scrollToDeckSlide(nextWrapIdx);
-				}
-			}, 520);
-		}
 	};
 	const handleDecrementItem = (item) => {
 		if ((counts[item.id] ?? 0) <= 0) return;
-		clearAdvanceTimer();
 		triggerHapticFeedback(22, hapticSupport.supported && profile.vibrateEnabled !== false && hapticIntensity !== "off", hapticIntensity);
 		setCounts((prev) => ({
 			...prev,
@@ -82690,7 +82682,6 @@ var AdhkarView = () => {
 		}));
 	};
 	const handleResetCategory = () => {
-		clearAdvanceTimer();
 		setCounts((prev) => {
 			const next = { ...prev };
 			for (const it of items) delete next[it.id];
@@ -82748,22 +82739,6 @@ var AdhkarView = () => {
 					}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
 						className: "text-xs leading-relaxed text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-800/40 rounded-xl px-3 py-2",
 						children: hapticSupport.message
-					})]
-				}),
-				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					className: "rounded-2xl border border-stone-200 dark:border-emerald-900/50 bg-stone-50/80 dark:bg-[#07110E] p-3.5 flex items-center justify-between gap-3",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-						className: "text-xs sm:text-sm font-bold text-stone-900 dark:text-stone-100",
-						children: "الانتقال التلقائي للذكر التالي"
-					}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-						className: "text-[11px] text-stone-500 dark:text-stone-400 mt-0.5",
-						children: "عند إتمام عدّ الذكر الحالي ينتقل تلقائياً للذي يليه"
-					})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-						type: "checkbox",
-						"aria-label": "الانتقال التلقائي للذكر التالي",
-						checked: autoAdvance,
-						onChange: (e) => setAutoAdvance(e.target.checked),
-						className: "w-5 h-5 accent-emerald-700 cursor-pointer shrink-0"
 					})]
 				}),
 				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -83147,7 +83122,7 @@ var AdhkarView = () => {
 		});
 	}
 	const safeFocusedIndex = Math.min(focusedIndex, Math.max(0, items.length - 1));
-	const focusedItem = items[safeFocusedIndex];
+	items[safeFocusedIndex];
 	const renderFocusedDhikrCard = (item) => {
 		const doneCount = counts[item.id] ?? 0;
 		const isComplete = doneCount >= item.count;
@@ -83196,43 +83171,21 @@ var AdhkarView = () => {
 					})]
 				}),
 				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					className: "flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y select-text px-4 sm:px-7 py-3 sm:py-5 space-y-3.5",
+					className: "flex-1 min-h-0 overflow-y-auto overscroll-y-contain select-text px-4 sm:px-7 py-3.5 sm:py-5 space-y-4",
 					children: [
 						isComplete && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "rounded-2xl border border-amber-400/50 bg-emerald-800/95 dark:bg-emerald-950/90 text-white px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2",
+							className: "rounded-2xl border border-amber-400/55 bg-emerald-800/95 dark:bg-emerald-950/90 text-white px-3.5 py-2 flex items-center justify-between gap-2",
 							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 								className: "inline-flex items-center gap-2 text-xs sm:text-sm font-bold text-[#F5DF96]",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Check, { className: "w-4 h-4 stroke-[2.75] shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [
-									"اكتمل هذا الذكر (",
-									toArabicDigits(item.count),
-									"/",
-									toArabicDigits(item.count),
-									")"
-								] })]
-							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "flex items-center gap-1.5",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-									type: "button",
-									onClick: () => {
-										clearAdvanceTimer();
-										setCounts((p) => ({
-											...p,
-											[item.id]: 0
-										}));
-									},
-									className: "min-h-[38px] px-3 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold text-white cursor-pointer",
-									children: "إعادة العد"
-								}), (() => {
-									const nextIdx = items.findIndex((cand, cIdx) => cIdx > safeFocusedIndex && (counts[cand.id] ?? 0) < cand.count);
-									const fallbackIdx = nextIdx >= 0 ? nextIdx : safeFocusedIndex < items.length - 1 ? safeFocusedIndex + 1 : -1;
-									if (fallbackIdx < 0) return null;
-									return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-										type: "button",
-										onClick: () => jumpToSlide(fallbackIdx),
-										className: "min-h-[38px] px-3.5 rounded-xl bg-[#D4AF37] hover:bg-[#E2C258] text-xs font-bold text-[#05291E] inline-flex items-center gap-1 cursor-pointer",
-										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "الذكر التالي" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ArrowLeft, { className: "w-3.5 h-3.5 shrink-0" })]
-									});
-								})()]
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Check, { className: "w-4 h-4 stroke-[2.75] shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "اكتمل هذا الذكر" })]
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								type: "button",
+								onClick: () => setCounts((p) => ({
+									...p,
+									[item.id]: 0
+								})),
+								className: "min-h-[36px] px-3 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold text-white cursor-pointer",
+								children: "إعادة العد"
 							})]
 						}),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
@@ -83253,7 +83206,7 @@ var AdhkarView = () => {
 									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "الفضل والمصدر" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ChevronDown, { className: `w-3.5 h-3.5 transition-transform ${isFadlOpen ? "rotate-180" : ""}` })]
 								}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 									className: "text-[11px] text-stone-400 dark:text-stone-500",
-									children: "اقرأ بهدوء واستعمل العداد الثابت بالأسفل"
+									children: "اسحب يميناً أو يساراً للتنقل بين الأذكار"
 								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 									className: "flex items-center gap-1 shrink-0",
 									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
@@ -83287,26 +83240,210 @@ var AdhkarView = () => {
 							})]
 						})
 					]
+				}),
+				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+					className: "shrink-0 border-t border-stone-100 dark:border-emerald-900/40 bg-stone-50/55 dark:bg-[#07130F]/70 px-4 py-2.5 sm:py-3.5",
+					children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "flex items-center justify-center gap-5 sm:gap-8",
+						children: [
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								type: "button",
+								onClick: () => handleDecrementItem(item),
+								disabled: doneCount === 0,
+								"aria-label": "إنقاص خطوة واحدة",
+								title: "تراجع خطوة (-١)",
+								className: "btn-secondary w-11 h-11 sm:w-12 sm:h-12 p-0 rounded-full text-stone-500 shrink-0 disabled:opacity-30",
+								children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Undo2, { className: "w-4 h-4 sm:w-5 sm:h-5" })
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "relative flex items-center justify-center shrink-0",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+									"aria-hidden": "true",
+									className: `pointer-events-none absolute w-32 h-32 sm:w-36 sm:h-36 rounded-full blur-xl transition-opacity duration-300 ${isComplete ? "bg-[#D4AF37]/35 opacity-100" : progress > 0 ? "bg-[#D4AF37]/18 opacity-85" : "bg-emerald-600/12 opacity-45"}`
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(motion.button, {
+									type: "button",
+									onClick: () => handleTap(item),
+									disabled: isComplete,
+									whileTap: isComplete || shouldReduceMotion ? void 0 : { scale: .94 },
+									transition: {
+										duration: .12,
+										ease: [
+											.16,
+											1,
+											.3,
+											1
+										]
+									},
+									"aria-label": isComplete ? `تم إتمام الذكر (${item.count} من ${item.count})` : `عدّ الذكر (${doneCount} من ${item.count})`,
+									className: `relative w-[132px] h-[132px] sm:w-[148px] sm:h-[148px] rounded-full flex items-center justify-center select-none focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#D4AF37]/70 ${isComplete ? "cursor-default" : "cursor-pointer"}`,
+									children: [
+										tapPulse?.id === item.id && !shouldReduceMotion && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(motion.span, {
+											initial: {
+												scale: .92,
+												opacity: isComplete ? .78 : .5
+											},
+											animate: {
+												scale: isComplete ? 1.24 : 1.15,
+												opacity: 0
+											},
+											transition: {
+												duration: isComplete ? .45 : .25,
+												ease: [
+													.16,
+													1,
+													.3,
+													1
+												]
+											},
+											className: "pointer-events-none absolute inset-1.5 rounded-full border-2 border-[#D4AF37]"
+										}, `ring-${item.id}-${tapPulse?.seq}`),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("svg", {
+											className: "w-full h-full -rotate-90 overflow-visible",
+											viewBox: `0 0 ${DIAL_SVG_SIZE} ${DIAL_SVG_SIZE}`,
+											"aria-hidden": "true",
+											children: [
+												/* @__PURE__ */ (0, import_jsx_runtime.jsx)("defs", { children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("linearGradient", {
+													id: `${svgGradId}-${item.id}`,
+													x1: "0%",
+													y1: "0%",
+													x2: "100%",
+													y2: "100%",
+													children: [
+														/* @__PURE__ */ (0, import_jsx_runtime.jsx)("stop", {
+															offset: "0%",
+															stopColor: "#F8E39A"
+														}),
+														/* @__PURE__ */ (0, import_jsx_runtime.jsx)("stop", {
+															offset: "50%",
+															stopColor: "#D4AF37"
+														}),
+														/* @__PURE__ */ (0, import_jsx_runtime.jsx)("stop", {
+															offset: "100%",
+															stopColor: "#B48520"
+														})
+													]
+												}) }),
+												ADHKAR_DIAL_TICKS.map((tick) => {
+													const isLit = doneCount > 0 && tick.tickIdx < Math.round(progress * DIAL_TICK_COUNT$1);
+													return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("line", {
+														x1: tick.x1,
+														y1: tick.y1,
+														x2: tick.x2,
+														y2: tick.y2,
+														stroke: isLit ? "#D4AF37" : "currentColor",
+														strokeWidth: tick.isMajor ? 2 : 1.2,
+														strokeLinecap: "round",
+														strokeOpacity: isLit ? .9 : .16,
+														className: isLit ? "transition-opacity duration-150" : "text-stone-400 dark:text-emerald-200"
+													}, tick.tickIdx);
+												}),
+												/* @__PURE__ */ (0, import_jsx_runtime.jsx)("circle", {
+													cx: DIAL_CENTER,
+													cy: DIAL_CENTER,
+													r: DIAL_RADIUS,
+													fill: "none",
+													stroke: "currentColor",
+													strokeWidth: "8.5",
+													className: "text-stone-200/85 dark:text-emerald-950/90"
+												}),
+												/* @__PURE__ */ (0, import_jsx_runtime.jsx)("circle", {
+													cx: DIAL_CENTER,
+													cy: DIAL_CENTER,
+													r: DIAL_RADIUS,
+													fill: "none",
+													stroke: `url(#${svgGradId}-${item.id})`,
+													strokeWidth: "8.5",
+													strokeLinecap: "round",
+													strokeDasharray: DIAL_CIRCUMFERENCE,
+													strokeDashoffset: DIAL_CIRCUMFERENCE * (1 - progress),
+													className: `transition-[stroke-dashoffset] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] ${progress > 0 ? "[filter:drop-shadow(0_0_6px_rgba(212,175,55,0.45))]" : ""}`
+												}),
+												progress > 0 && progress < 1 && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("circle", {
+													cx: DIAL_CENTER + DIAL_RADIUS * Math.cos(progress * Math.PI * 2),
+													cy: DIAL_CENTER + DIAL_RADIUS * Math.sin(progress * Math.PI * 2),
+													r: 4.8,
+													fill: "#F9E7A8",
+													stroke: "#A67A19",
+													strokeWidth: "1.4",
+													className: "transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)]"
+												})
+											]
+										}),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											className: `absolute inset-[13px] sm:inset-[15px] rounded-full flex flex-col items-center justify-center overflow-hidden transition-all duration-200 ${isComplete ? "bg-gradient-to-b from-[#F2DA91] via-[#DDB856] to-[#C2932A] ring-2 ring-[#F7E39F] text-[#05291E] shadow-[0_12px_28px_-6px_rgba(212,175,55,0.5),inset_0_2px_4px_rgba(255,255,255,0.55)]" : "bg-gradient-to-b from-[#0B6D53] via-[#064937] to-[#03291F] ring-1 ring-[#D4AF37]/40 text-white shadow-[0_12px_28px_-8px_rgba(5,65,49,0.55),inset_0_2px_5px_rgba(255,255,255,0.24),inset_0_-8px_14px_rgba(0,0,0,0.35)]"}`,
+											children: [
+												/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+													"aria-hidden": "true",
+													className: "pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_30%_20%,rgba(255,255,255,0.2),transparent_58%)]"
+												}),
+												tapPulse?.id === item.id && !isComplete && !shouldReduceMotion && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(motion.span, {
+													initial: {
+														y: 4,
+														opacity: .92
+													},
+													animate: {
+														y: -11,
+														opacity: 0
+													},
+													transition: {
+														duration: .24,
+														ease: [
+															.16,
+															1,
+															.3,
+															1
+														]
+													},
+													"aria-hidden": "true",
+													className: "pointer-events-none absolute top-2.5 text-xs font-bold text-[#F5DF96] tabular-nums",
+													children: "+١"
+												}, `plus-${item.id}-${tapPulse?.seq}`),
+												isComplete ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Check, { className: "relative z-10 w-9 h-9 sm:w-10 sm:h-10 stroke-[3]" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+													className: "relative z-10 text-xs sm:text-sm font-bold leading-none mt-1 tabular-nums",
+													children: ["تم · ", toArabicDigits(item.count)]
+												})] }) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(motion.span, {
+													initial: shouldReduceMotion || tapPulse?.id !== item.id ? false : { scale: 1.1 },
+													animate: { scale: 1 },
+													transition: {
+														duration: .14,
+														ease: [
+															.16,
+															1,
+															.3,
+															1
+														]
+													},
+													className: "relative z-10 text-4xl sm:text-5xl font-bold tabular-nums leading-none tracking-tight",
+													children: toArabicDigits(doneCount)
+												}, shouldReduceMotion ? "static" : `cnt-${item.id}-${tapPulse?.seq ?? 0}`), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+													className: "relative z-10 text-xs font-semibold text-[#F3D98B] tabular-nums mt-1.5 leading-none",
+													children: ["من ", toArabicDigits(item.count)]
+												})] })
+											]
+										})
+									]
+								})]
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								type: "button",
+								onClick: () => setCounts((p) => ({
+									...p,
+									[item.id]: 0
+								})),
+								disabled: doneCount === 0,
+								className: "btn-secondary w-11 h-11 sm:w-12 sm:h-12 p-0 rounded-full text-stone-500 shrink-0 disabled:opacity-30",
+								title: "إعادة العد",
+								"aria-label": "إعادة العد لهذا الذكر",
+								children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(RotateCcw, { className: "w-4 h-4 sm:w-5 sm:h-5" })
+							})
+						]
+					})
 				})
 			]
 		}, item.id);
 	};
 	const hasAnyProgressInCategory = items.some((it) => (counts[it.id] ?? 0) > 0);
-	const isFocusReaderViewport = Boolean(focusedItem) && !allCategoryCompleted;
-	const focusedDoneCount = focusedItem ? counts[focusedItem.id] ?? 0 : 0;
-	const focusedIsComplete = focusedItem ? focusedDoneCount >= focusedItem.count : false;
-	const focusedProgress = focusedItem && focusedItem.count > 0 ? Math.min(1, focusedDoneCount / focusedItem.count) : 1;
-	const focusedIsPulsing = Boolean(focusedItem && tapPulse?.id === focusedItem.id);
-	const dialSvgSize = DIAL_SVG_SIZE;
-	const dialCenter = DIAL_CENTER;
-	const dialRadius = DIAL_RADIUS;
-	const dialCircumference = DIAL_CIRCUMFERENCE;
-	const dialDashOffset = dialCircumference * (1 - focusedProgress);
-	const dialTipAngle = focusedProgress * Math.PI * 2;
-	const dialTipX = dialCenter + dialRadius * Math.cos(dialTipAngle);
-	const dialTipY = dialCenter + dialRadius * Math.sin(dialTipAngle);
-	const dialLitTicks = Math.round(focusedProgress * DIAL_TICK_COUNT$1);
-	const dialTicks = ADHKAR_DIAL_TICKS;
+	const readingProgressPct = items.length > 0 ? Math.min(100, Math.round((safeFocusedIndex + 1) / items.length * 100)) : 0;
 	const topActionSlot = typeof document !== "undefined" ? document.getElementById("adhkar-top-actions") : null;
 	const contextualTopActions = /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 		type: "button",
@@ -83318,334 +83455,108 @@ var AdhkarView = () => {
 		children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(RotateCcw, { className: "w-4 h-4" })
 	});
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-		className: isFocusReaderViewport ? "max-w-3xl mx-auto h-[calc(100dvh-7.15rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] lg:h-[calc(100dvh-5.5rem)] [[data-fullscreen=true]_&]:h-[calc(100dvh-4.65rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] [[data-fullscreen=true]_&]:sm:h-[calc(100dvh-2.1rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] min-h-[340px] flex flex-col gap-2" : "max-w-3xl mx-auto space-y-3.5 sm:space-y-4",
+		className: "max-w-3xl mx-auto h-[calc(100dvh-6.9rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] lg:h-[calc(100dvh-5.2rem)] [[data-fullscreen=true]_&]:h-[calc(100dvh-4.4rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] [[data-fullscreen=true]_&]:sm:h-[calc(100dvh-1.9rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] min-h-[380px] flex flex-col gap-2",
 		children: [
 			topActionSlot ? (0, import_react_dom.createPortal)(contextualTopActions, topActionSlot) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 				className: "fixed top-[max(0.75rem,env(safe-area-inset-top))] right-3 z-40 flex items-center gap-1",
 				children: contextualTopActions
 			}),
 			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-				className: "shrink-0 flex items-center justify-between gap-2 px-0.5 py-0.5",
-				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					className: "flex items-center gap-2 min-w-0",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-						type: "button",
-						onClick: exitToGrid,
-						className: "btn-secondary min-h-[42px] px-3 text-xs shrink-0 whitespace-nowrap rounded-xl",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ArrowRight, { className: "w-3.5 h-3.5 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "الأقسام" })]
-					}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h1", {
-						className: "text-sm sm:text-base font-bold text-emerald-950 dark:text-amber-200 truncate leading-tight",
-						children: activeCategoryMeta?.label
-					})]
-				}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					className: "flex items-center gap-1.5 shrink-0",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-						type: "button",
-						onClick: () => setShowReminders(true),
-						"aria-label": "إعدادات الاهتزاز والانتقال التلقائي",
-						title: "الاهتزاز والانتقال",
-						className: "btn-secondary min-h-[42px] min-w-[42px] px-2.5 rounded-xl text-emerald-800 dark:text-amber-300 inline-flex items-center justify-center shrink-0",
-						children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Smartphone, { className: "w-4 h-4 shrink-0" })
-					}), items.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-						type: "button",
-						onClick: () => setShowIndexSheet(true),
-						"aria-label": "فهرس الأذكار",
-						className: "btn-secondary min-h-[42px] px-3 rounded-xl text-xs font-bold text-emerald-900 dark:text-amber-200 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0",
-						children: [
-							/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ListFilter, { className: "w-3.5 h-3.5 text-emerald-700 dark:text-amber-300 shrink-0" }),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "الفهرس" }),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ChevronDown, { className: "w-3.5 h-3.5 text-stone-400 shrink-0" })
-						]
-					})]
-				})]
+				className: "shrink-0 space-y-1.5 px-0.5",
+				children: [
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "flex items-center justify-between gap-2",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "flex items-center gap-2 min-w-0",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+								type: "button",
+								onClick: exitToGrid,
+								className: "btn-secondary min-h-[40px] px-3 text-xs shrink-0 whitespace-nowrap rounded-xl",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ArrowRight, { className: "w-3.5 h-3.5 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "الأقسام" })]
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h1", {
+								className: "text-sm sm:text-base font-bold text-emerald-950 dark:text-amber-200 truncate leading-tight",
+								children: activeCategoryMeta?.label
+							})]
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "flex items-center gap-1.5 shrink-0",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								type: "button",
+								onClick: () => setShowReminders(true),
+								"aria-label": "إعدادات الاهتزاز",
+								title: "إعدادات الاهتزاز",
+								className: "btn-secondary min-h-[40px] min-w-[40px] px-2.5 rounded-xl text-emerald-800 dark:text-amber-300 inline-flex items-center justify-center shrink-0",
+								children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Smartphone, { className: "w-4 h-4 shrink-0" })
+							}), items.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+								type: "button",
+								onClick: () => setShowIndexSheet(true),
+								"aria-label": "فهرس الأذكار",
+								className: "btn-secondary min-h-[40px] px-3 rounded-xl text-xs font-bold text-emerald-900 dark:text-amber-200 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0",
+								children: [
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ListFilter, { className: "w-3.5 h-3.5 text-emerald-700 dark:text-amber-300 shrink-0" }),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "الفهرس" }),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ChevronDown, { className: "w-3.5 h-3.5 text-stone-400 shrink-0" })
+								]
+							})]
+						})]
+					}),
+					items.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "space-y-1",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "flex items-center justify-between gap-2 text-xs",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+								className: "font-bold text-emerald-950 dark:text-amber-200 tabular-nums",
+								children: [
+									toArabicDigits(safeFocusedIndex + 1),
+									" من ",
+									toArabicDigits(items.length)
+								]
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+								className: "text-[11px] font-medium text-stone-500 dark:text-stone-400 tabular-nums",
+								children: allCategoryCompleted ? "✓ اكتمل القسم بالكامل" : `مكتمل ${toArabicDigits(completedInCategory)} من ${toArabicDigits(items.length)} · اسحب للتنقل`
+							})]
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+							className: "h-1.5 w-full rounded-full bg-stone-200/90 dark:bg-emerald-950 overflow-hidden",
+							children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+								className: "h-full rounded-full bg-gradient-to-l from-[#D4AF37] to-[#064E3B] transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]",
+								style: { width: `${readingProgressPct}%` }
+							})
+						})]
+					}),
+					allCategoryCompleted && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "rounded-xl border border-amber-400/55 bg-gradient-to-l from-[#064E3B] to-[#043629] text-white px-3 py-2 flex flex-wrap items-center justify-between gap-2",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+							className: "inline-flex items-center gap-1.5 text-xs font-bold text-[#F5DF96]",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Sparkles, { className: "w-3.5 h-3.5 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: ["ما شاء الله! أتممت ", activeCategoryMeta?.label] })]
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "flex items-center gap-1.5",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								type: "button",
+								onClick: handleResetCategory,
+								className: "min-h-[34px] px-2.5 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-semibold text-white cursor-pointer",
+								children: "إعادة الكل"
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								type: "button",
+								onClick: exitToGrid,
+								className: "min-h-[34px] px-2.5 rounded-lg bg-[#D4AF37] hover:bg-[#E2C258] text-[11px] font-bold text-[#05291E] cursor-pointer",
+								children: "الأقسام"
+							})]
+						})]
+					})
+				]
 			}),
 			items.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 				className: "surface-card p-8 text-center text-sm text-stone-500",
 				children: "لا توجد أذكار في هذا القسم حالياً."
-			}) : allCategoryCompleted ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-				ref: completionRef,
-				className: "rounded-2xl sm:rounded-3xl border border-amber-400/70 bg-gradient-to-br from-[#064E3B] via-[#043629] to-[#021C15] text-white p-6 sm:p-8 text-center space-y-5 shadow-xl",
-				children: [
-					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-						className: "w-14 h-14 mx-auto rounded-full bg-amber-300/15 border border-amber-300/50 flex items-center justify-center text-amber-300",
-						children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Sparkles, { className: "w-7 h-7" })
-					}),
-					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "space-y-2 max-w-xl mx-auto",
-						children: [
-							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("h2", {
-								className: "text-xl sm:text-2xl font-bold text-amber-300",
-								children: ["ما شاء الله! أتممت ", activeCategoryMeta?.label]
-							}),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-								className: "text-sm sm:text-base text-emerald-50 leading-relaxed",
-								children: ENCOURAGEMENT_BY_CATEGORY[selectedCategory]
-							}),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-								className: "font-quran text-lg sm:text-xl text-amber-200 pt-1",
-								children: "﴿أَلَا بِذِكْرِ اللَّهِ تَطْمَئِنُّ الْقُلُوبُ﴾"
-							})
-						]
-					}),
-					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-2",
-						children: [
-							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-								type: "button",
-								onClick: exitToGrid,
-								className: "btn-secondary w-full sm:w-auto px-5 py-2.5 text-xs sm:text-sm",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ArrowRight, { className: "w-4 h-4 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "العودة للأقسام" })]
-							}),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-								type: "button",
-								onClick: handleResetCategory,
-								className: "btn-secondary w-full sm:w-auto px-5 py-2.5 text-xs sm:text-sm",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(RotateCcw, { className: "w-4 h-4 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "إعادة القراءة" })]
-							}),
-							nextCategoryMeta && nextCategoryMeta.id !== selectedCategory && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-								type: "button",
-								onClick: () => enterCategory(nextCategoryMeta.id),
-								className: "btn-gold w-full sm:w-auto px-5 py-2.5 text-xs sm:text-sm",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: ["التالي: ", nextCategoryMeta.label] }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ArrowLeft, { className: "w-4 h-4 shrink-0" })]
-							})
-						]
-					})
-				]
-			}) : focusedItem ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+			}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 				ref: deckRef,
-				className: "flex-1 min-h-0 flex items-stretch gap-3 overflow-x-auto snap-x snap-mandatory no-scrollbar",
+				dir: "rtl",
+				className: "flex-1 min-h-0 flex items-stretch gap-3 overflow-x-auto overscroll-x-contain snap-x snap-mandatory scroll-smooth no-scrollbar",
 				children: items.map((item, idx) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 					"data-slide-index": idx,
 					className: "w-full h-full shrink-0 snap-center snap-always",
 					children: renderFocusedDhikrCard(item)
 				}, item.id))
-			}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-				className: "shrink-0 surface-card px-2.5 py-1.5 sm:px-5 sm:py-2.5",
-				children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					className: "flex items-center justify-between gap-1.5 sm:gap-3",
-					children: [
-						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "flex items-center gap-1.5",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-								type: "button",
-								onClick: () => jumpToSlide(safeFocusedIndex - 1),
-								disabled: safeFocusedIndex <= 0,
-								"aria-label": "الذكر السابق",
-								className: "btn-secondary min-h-[44px] min-w-[44px] px-2.5 sm:px-3.5 text-xs rounded-2xl disabled:opacity-35",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ChevronRight, { className: "w-4 h-4 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-									className: "hidden sm:inline",
-									children: "السابق"
-								})]
-							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-								type: "button",
-								onClick: () => {
-									clearAdvanceTimer();
-									setCounts((p) => ({
-										...p,
-										[focusedItem.id]: 0
-									}));
-								},
-								disabled: focusedDoneCount === 0,
-								className: "btn-secondary w-11 h-11 p-0 rounded-2xl text-stone-500 shrink-0 disabled:opacity-30",
-								title: "إعادة العد",
-								"aria-label": "إعادة العد لهذا الذكر",
-								children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(RotateCcw, { className: "w-4 h-4" })
-							})]
-						}),
-						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "relative flex items-center justify-center shrink-0",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-								"aria-hidden": "true",
-								className: `pointer-events-none absolute w-24 h-24 sm:w-28 sm:h-28 md:w-32 md:h-32 rounded-full blur-xl transition-opacity duration-300 ${focusedIsComplete ? "bg-[#D4AF37]/30 opacity-100" : focusedProgress > 0 ? "bg-[#D4AF37]/15 dark:bg-[#D4AF37]/20 opacity-85" : "bg-emerald-600/10 opacity-40"}`
-							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(motion.button, {
-								type: "button",
-								onClick: () => handleTap(focusedItem, safeFocusedIndex),
-								disabled: focusedIsComplete,
-								whileTap: focusedIsComplete || shouldReduceMotion ? void 0 : { scale: .94 },
-								transition: {
-									duration: .12,
-									ease: [
-										.16,
-										1,
-										.3,
-										1
-									]
-								},
-								"aria-label": focusedIsComplete ? `تم إتمام الذكر (${focusedItem.count} من ${focusedItem.count})` : `عدّ الذكر (${focusedDoneCount} من ${focusedItem.count})`,
-								className: `relative w-[104px] h-[104px] sm:w-[116px] sm:h-[116px] md:w-[132px] md:h-[132px] rounded-full flex items-center justify-center select-none focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#D4AF37]/70 ${focusedIsComplete ? "cursor-default" : "cursor-pointer"}`,
-								children: [
-									focusedIsPulsing && !shouldReduceMotion && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(motion.span, {
-										initial: {
-											scale: .92,
-											opacity: focusedIsComplete ? .72 : .48
-										},
-										animate: {
-											scale: focusedIsComplete ? 1.24 : 1.16,
-											opacity: 0
-										},
-										transition: {
-											duration: focusedIsComplete ? .42 : .26,
-											ease: [
-												.16,
-												1,
-												.3,
-												1
-											]
-										},
-										className: "pointer-events-none absolute inset-1.5 rounded-full border-2 border-[#D4AF37]"
-									}, `ring-${focusedItem.id}-${tapPulse?.seq}`),
-									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("svg", {
-										className: "w-full h-full -rotate-90 overflow-visible",
-										viewBox: `0 0 ${dialSvgSize} ${dialSvgSize}`,
-										"aria-hidden": "true",
-										children: [
-											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("defs", { children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("linearGradient", {
-												id: svgGradId,
-												x1: "0%",
-												y1: "0%",
-												x2: "100%",
-												y2: "100%",
-												children: [
-													/* @__PURE__ */ (0, import_jsx_runtime.jsx)("stop", {
-														offset: "0%",
-														stopColor: "#F8E39A"
-													}),
-													/* @__PURE__ */ (0, import_jsx_runtime.jsx)("stop", {
-														offset: "50%",
-														stopColor: "#D4AF37"
-													}),
-													/* @__PURE__ */ (0, import_jsx_runtime.jsx)("stop", {
-														offset: "100%",
-														stopColor: "#B48520"
-													})
-												]
-											}) }),
-											dialTicks.map((tick) => {
-												const isLit = focusedDoneCount > 0 && tick.tickIdx < dialLitTicks;
-												return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("line", {
-													x1: tick.x1,
-													y1: tick.y1,
-													x2: tick.x2,
-													y2: tick.y2,
-													stroke: isLit ? "#D4AF37" : "currentColor",
-													strokeWidth: tick.isMajor ? 1.75 : 1.1,
-													strokeLinecap: "round",
-													strokeOpacity: isLit ? .88 : .16,
-													className: isLit ? "transition-opacity duration-150" : "text-stone-400 dark:text-emerald-200"
-												}, tick.tickIdx);
-											}),
-											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("circle", {
-												cx: dialCenter,
-												cy: dialCenter,
-												r: dialRadius,
-												fill: "none",
-												stroke: "currentColor",
-												strokeWidth: "7.5",
-												className: "text-stone-200/85 dark:text-emerald-950/90"
-											}),
-											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("circle", {
-												cx: dialCenter,
-												cy: dialCenter,
-												r: dialRadius,
-												fill: "none",
-												stroke: `url(#${svgGradId})`,
-												strokeWidth: "7.5",
-												strokeLinecap: "round",
-												strokeDasharray: dialCircumference,
-												strokeDashoffset: dialDashOffset,
-												className: `transition-[stroke-dashoffset] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] ${focusedProgress > 0 ? "[filter:drop-shadow(0_0_5px_rgba(212,175,55,0.42))]" : ""}`
-											}),
-											focusedProgress > 0 && focusedProgress < 1 && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("circle", {
-												cx: dialTipX,
-												cy: dialTipY,
-												r: 4.2,
-												fill: "#F9E7A8",
-												stroke: "#A67A19",
-												strokeWidth: "1.25",
-												className: "transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)]"
-											})
-										]
-									}),
-									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-										className: `absolute inset-[11px] sm:inset-[13px] rounded-full flex flex-col items-center justify-center overflow-hidden transition-all duration-200 ${focusedIsComplete ? "bg-gradient-to-b from-[#F0D78C] via-[#DDB856] to-[#C4962E] ring-2 ring-[#F5DF96] text-[#05291E] shadow-[0_10px_24px_-6px_rgba(212,175,55,0.45),inset_0_2px_4px_rgba(255,255,255,0.5)]" : "bg-gradient-to-b from-[#0B6D53] via-[#064937] to-[#03291F] ring-1 ring-[#D4AF37]/35 text-white shadow-[0_10px_24px_-8px_rgba(5,65,49,0.52),inset_0_2px_5px_rgba(255,255,255,0.22),inset_0_-8px_14px_rgba(0,0,0,0.35)]"}`,
-										children: [
-											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-												"aria-hidden": "true",
-												className: "pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_30%_20%,rgba(255,255,255,0.18),transparent_58%)]"
-											}),
-											focusedIsPulsing && !focusedIsComplete && !shouldReduceMotion && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(motion.span, {
-												initial: {
-													y: 4,
-													opacity: .9
-												},
-												animate: {
-													y: -9,
-													opacity: 0
-												},
-												transition: {
-													duration: .22,
-													ease: [
-														.16,
-														1,
-														.3,
-														1
-													]
-												},
-												"aria-hidden": "true",
-												className: "pointer-events-none absolute top-2 text-[10px] sm:text-[11px] font-bold text-[#F5DF96] tabular-nums",
-												children: "+١"
-											}, `plus-${focusedItem.id}-${tapPulse?.seq}`),
-											focusedIsComplete ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Check, { className: "relative z-10 w-6 h-6 sm:w-7 sm:h-7 stroke-[2.75]" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-												className: "relative z-10 text-[11px] sm:text-xs font-bold leading-none mt-1 tabular-nums",
-												children: ["تم · ", toArabicDigits(focusedItem.count)]
-											})] }) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(motion.span, {
-												initial: shouldReduceMotion || !focusedIsPulsing ? false : { scale: 1.09 },
-												animate: { scale: 1 },
-												transition: {
-													duration: .14,
-													ease: [
-														.16,
-														1,
-														.3,
-														1
-													]
-												},
-												className: "relative z-10 text-2xl sm:text-3xl md:text-4xl font-bold tabular-nums leading-none tracking-tight",
-												children: toArabicDigits(focusedDoneCount)
-											}, shouldReduceMotion ? "static" : `cnt-${focusedItem.id}-${tapPulse?.seq ?? 0}`), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-												className: "relative z-10 text-[10px] sm:text-[11px] font-medium text-[#F3D98B] tabular-nums mt-1 leading-none",
-												children: ["من ", toArabicDigits(focusedItem.count)]
-											})] })
-										]
-									})
-								]
-							})]
-						}),
-						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "flex items-center justify-end gap-1.5",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-								type: "button",
-								onClick: () => handleDecrementItem(focusedItem),
-								disabled: focusedDoneCount === 0,
-								"aria-label": "إنقاص خطوة واحدة",
-								title: "تراجع خطوة (-١)",
-								className: "btn-secondary w-11 h-11 p-0 rounded-2xl text-stone-500 shrink-0 disabled:opacity-30",
-								children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Undo2, { className: "w-4 h-4" })
-							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-								type: "button",
-								onClick: () => jumpToSlide(safeFocusedIndex + 1),
-								disabled: safeFocusedIndex >= items.length - 1,
-								"aria-label": "الذكر التالي",
-								className: "btn-secondary min-h-[44px] min-w-[44px] px-2.5 sm:px-3.5 text-xs rounded-2xl disabled:opacity-35",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-									className: "hidden sm:inline",
-									children: "التالي"
-								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ChevronLeft, { className: "w-4 h-4 shrink-0" })]
-							})]
-						})
-					]
-				})
-			})] }) : null,
+			}),
 			/* @__PURE__ */ (0, import_jsx_runtime.jsx)(BottomSheet, {
 				open: showIndexSheet,
 				onClose: () => setShowIndexSheet(false),

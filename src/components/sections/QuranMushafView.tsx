@@ -576,30 +576,71 @@ export const QuranMushafView: React.FC = () => {
     return mushafPages.slice(startIdx, startIdx + scrollVisiblePages);
   }, [mushafPages, readingMode, currentPage, scrollStartPage, scrollVisiblePages]);
 
+  const trackedPageRef = useRef<number>(currentPage);
+  useEffect(() => {
+    trackedPageRef.current = currentPage;
+  }, [currentPage]);
+
   // Track visible page while in scroll mode AND auto-save last reading position
   useEffect(() => {
     if (readingMode !== 'scroll') return;
-    const elements = document.querySelectorAll('[data-mushaf-page]');
-    if (elements.length === 0) return;
 
-    const obs = new IntersectionObserver(
-      (entries) => {
-        const visible = entries.find((e) => e.isIntersecting);
-        if (!visible) return;
-        const p = Number((visible.target as HTMLElement).dataset.mushafPage);
-        if (p && p !== currentPage) {
-          setPageState((prev) =>
-            prev.page === p ? prev : { page: p, direction: p >= prev.page ? 1 : -1 }
-          );
-          scheduleLastReadSave(p);
+    let rafId = 0;
+
+    const measureActivePage = () => {
+      rafId = 0;
+      if (isPrependingRef.current) return;
+      const elements = document.querySelectorAll<HTMLElement>('[data-mushaf-page]');
+      if (elements.length === 0) return;
+
+      const anchorY = Math.min(Math.max(window.innerHeight * 0.32, 160), 260);
+      let chosenPage: number | null = null;
+      let bestDistance = Number.POSITIVE_INFINITY;
+
+      elements.forEach((el) => {
+        const p = Number(el.dataset.mushafPage);
+        if (!p) return;
+        const rect = el.getBoundingClientRect();
+        if (rect.top <= anchorY && rect.bottom >= anchorY) {
+          chosenPage = p;
+          bestDistance = 0;
+          return;
         }
-      },
-      { rootMargin: '-20% 0px -65% 0px' }
-    );
+        const distance =
+          rect.bottom < anchorY ? anchorY - rect.bottom : rect.top - anchorY;
+        if (distance < bestDistance) {
+          bestDistance = distance;
+          chosenPage = p;
+        }
+      });
 
-    elements.forEach((el) => obs.observe(el));
-    return () => obs.disconnect();
-  }, [readingMode, renderedPages, currentPage, scheduleLastReadSave]);
+      if (chosenPage !== null && chosenPage !== trackedPageRef.current) {
+        const nextPage = chosenPage;
+        trackedPageRef.current = nextPage;
+        setPageState((prev) =>
+          prev.page === nextPage
+            ? prev
+            : { page: nextPage, direction: nextPage >= prev.page ? 1 : -1 }
+        );
+        scheduleLastReadSave(nextPage);
+      }
+    };
+
+    const scheduleMeasure = () => {
+      if (rafId) return;
+      rafId = window.requestAnimationFrame(measureActivePage);
+    };
+
+    scheduleMeasure();
+    window.addEventListener('scroll', scheduleMeasure, { passive: true });
+    window.addEventListener('resize', scheduleMeasure, { passive: true });
+
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+      window.removeEventListener('scroll', scheduleMeasure);
+      window.removeEventListener('resize', scheduleMeasure);
+    };
+  }, [readingMode, renderedPages, scheduleLastReadSave]);
 
   // Keyboard arrow navigation for page turning on desktop
   useEffect(() => {
@@ -620,6 +661,9 @@ export const QuranMushafView: React.FC = () => {
   const activePageData = mushafPages[currentPage - 1];
   const activeSurahNumber = activePageData?.primarySurah.number ?? profile.lastReadSurah ?? 1;
   const activeSurahName = activePageData?.surahNames[0] ?? 'سُورَةُ ٱلْفَاتِحَةِ';
+  const activeHeaderSurahLabel = activePageData?.surahNames.length
+    ? activePageData.surahNames.join(' · ')
+    : activeSurahName;
   const activeJuz = activePageData?.juz ?? profile.lastReadJuz ?? 1;
   const activeHizb = activePageData?.hizb ?? 1;
 
@@ -1197,7 +1241,7 @@ export const QuranMushafView: React.FC = () => {
                           e.stopPropagation();
                           handleSelectAyah(seg.surah, ayah);
                         }}
-                        className={`cursor-pointer rounded-lg px-0.5 transition-colors ${
+                        className={`scroll-mt-36 cursor-pointer rounded-lg px-0.5 transition-colors ${
                           isHighlighted
                             ? isDarkPaper
                               ? 'bg-amber-400/30 text-amber-100 ring-1 ring-amber-300/60'
@@ -1324,111 +1368,125 @@ export const QuranMushafView: React.FC = () => {
 
   return (
     <div className="space-y-2 sm:space-y-3">
-      {/* Ultra-Clean Single-Row Mushaf Command Strip (hidden in Immersive Mode) */}
+      {/* Sticky Top Mushaf Command Strip + Progress Bar (Always visible while scrolling) */}
       {!immersiveMode && (
-        <div className="max-w-3xl mx-auto flex items-center justify-between gap-1.5 px-0.5 sm:px-1">
-          {/* Surah & Page Index Trigger -> Opens Fihris Bottom Sheet */}
-          <button
-            type="button"
-            onClick={() => {
-              setFihrisTab('surahs');
-              setShowFihris(true);
-            }}
-            aria-label="فهرس السور والأجزاء والصفحات"
-            className="group min-w-0 flex-1 flex items-center gap-2 rounded-2xl bg-white/95 dark:bg-[#0B1914]/95 border border-stone-200/90 dark:border-emerald-900/60 px-3 py-1.5 min-h-[42px] shadow-[0_2px_10px_-4px_rgba(6,78,59,0.1)] hover:border-emerald-700/45 dark:hover:border-amber-400/45 active:scale-[0.985] transition-all cursor-pointer"
-          >
-            <div className="min-w-0 text-right">
-              <div className="flex items-center gap-1 min-w-0">
-                <span className="font-quran text-base sm:text-lg font-bold text-emerald-950 dark:text-amber-200 truncate leading-[1.45]">
-                  {activeSurahName}
-                </span>
-                <ChevronDown className="w-3.5 h-3.5 text-emerald-700 dark:text-amber-300 shrink-0 transition-transform group-hover:translate-y-0.5" />
+        <div className="sticky top-[calc(3rem+env(safe-area-inset-top))] lg:top-[calc(3.5rem+env(safe-area-inset-top))] [[data-fullscreen=true]_&]:top-0 [[data-fullscreen=true]_&]:pt-[max(0.5rem,env(safe-area-inset-top))] [[data-fullscreen=true]_&]:pl-16 z-20 -mx-3 sm:-mx-6 lg:-mx-8 px-3 sm:px-6 lg:px-8 pt-1.5 pb-1.5 bg-[#F6F4EE]/95 dark:bg-[#050E0B]/95 backdrop-blur-md border-b border-stone-200/75 dark:border-emerald-900/45 shadow-[0_6px_18px_-14px_rgba(6,78,59,0.28)]">
+          <div className="max-w-3xl mx-auto space-y-1.5">
+            <div className="flex items-center justify-between gap-1.5 px-0.5 sm:px-1">
+              {/* Surah & Page Index Trigger -> Opens Fihris Bottom Sheet */}
+              <button
+                type="button"
+                onClick={() => {
+                  setFihrisTab('surahs');
+                  setShowFihris(true);
+                }}
+                aria-label="فهرس السور والأجزاء والصفحات"
+                className="group min-w-0 flex-1 flex items-center gap-2 rounded-2xl bg-white/95 dark:bg-[#0B1914]/95 border border-stone-200/90 dark:border-emerald-900/60 px-3 py-1.5 min-h-[42px] shadow-[0_2px_10px_-4px_rgba(6,78,59,0.1)] hover:border-emerald-700/45 dark:hover:border-amber-400/45 active:scale-[0.985] transition-all cursor-pointer"
+              >
+                <div className="min-w-0 text-right">
+                  <div className="flex items-center gap-1 min-w-0">
+                    <span className="font-quran text-base sm:text-lg font-bold text-emerald-950 dark:text-amber-200 truncate leading-[1.45]">
+                      {activeHeaderSurahLabel}
+                    </span>
+                    <ChevronDown className="w-3.5 h-3.5 text-emerald-700 dark:text-amber-300 shrink-0 transition-transform group-hover:translate-y-0.5" />
+                  </div>
+                  <p className="text-[11px] text-stone-500 dark:text-stone-400 tabular-nums truncate leading-tight">
+                    ج {toArabicIndic(activeJuz)} · ص {toArabicIndic(currentPage)} / {toArabicIndic(totalPages)}
+                  </p>
+                </div>
+              </button>
+
+              {/* Clear Mobile-Friendly Actions */}
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setShowSearchModal(true)}
+                  aria-label="البحث في القرآن الكريم"
+                  title="البحث في القرآن الكريم"
+                  className="h-10 px-2.5 rounded-2xl border border-emerald-700/25 dark:border-amber-400/35 bg-emerald-50/90 dark:bg-emerald-950/60 text-emerald-900 dark:text-amber-200 hover:bg-emerald-100/80 dark:hover:bg-emerald-900/60 flex items-center gap-1 transition-colors cursor-pointer shrink-0 text-xs font-bold"
+                >
+                  <Search className="w-4 h-4 shrink-0" />
+                  <span>بحث</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={!canPlayActiveSurah}
+                  onClick={() => {
+                    if (isActiveSurahPlaying) {
+                      togglePlayPause();
+                    } else {
+                      void playSurahAudio(selectedReciter, activeSurahNumber, activeSurahName);
+                    }
+                  }}
+                  aria-label={isActiveSurahPlaying ? 'إيقاف تلاوة السورة' : `تشغيل ${activeSurahName}`}
+                  title={
+                    canPlayActiveSurah
+                      ? `${isActiveSurahPlaying ? 'إيقاف' : 'استماع'} بصوت ${selectedReciter.name}`
+                      : `السورة غير متوفرة بصوت ${selectedReciter.name}`
+                  }
+                  className={`w-10 h-10 rounded-2xl border flex items-center justify-center transition-all cursor-pointer shrink-0 disabled:opacity-45 ${
+                    isActiveSurahPlaying
+                      ? 'border-amber-400/80 bg-gradient-to-b from-[#EBD082] to-[#C89E3B] text-[#05291E] shadow-sm'
+                      : 'border-stone-200/90 dark:border-emerald-900/60 bg-white/95 dark:bg-[#0B1914]/95 text-emerald-800 dark:text-amber-300 hover:bg-stone-50 dark:hover:bg-[#10241D]'
+                  }`}
+                >
+                  {isActiveSurahPlaying ? (
+                    <Pause className="w-4 h-4 fill-current" />
+                  ) : (
+                    <Play className="w-4 h-4 fill-current" />
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFihrisTab('bookmarks');
+                    setShowFihris(true);
+                  }}
+                  aria-label="العلامات المرجعية"
+                  title="العلامات المرجعية"
+                  className="relative w-10 h-10 rounded-2xl border border-stone-200/90 dark:border-emerald-900/60 bg-white/95 dark:bg-[#0B1914]/95 text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-[#10241D] hidden sm:flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                >
+                  <Bookmark className="w-4 h-4" />
+                  {bookmarks.length > 0 && (
+                    <span className="absolute -top-1 -left-1 min-w-[18px] h-[18px] px-1 rounded-full bg-emerald-700 dark:bg-amber-400 text-white dark:text-emerald-950 text-[10px] font-bold flex items-center justify-center tabular-nums">
+                      {toArabicIndic(bookmarks.length)}
+                    </span>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setImmersiveMode(true)}
+                  aria-label="إخفاء الأشرطة لتوسيع مساحة القراءة"
+                  title="إخفاء الأشرطة للقراءة الغامرة"
+                  className="w-10 h-10 rounded-2xl border border-stone-200/90 dark:border-emerald-900/60 bg-white/95 dark:bg-[#0B1914]/95 text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-[#10241D] flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                >
+                  <Eye className="w-4 h-4" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShowSettingsSheet(true)}
+                  aria-label="إعدادات القراءة والمظهر"
+                  title="إعدادات القراءة والمظهر"
+                  className="w-10 h-10 rounded-2xl border border-stone-200/90 dark:border-emerald-900/60 bg-white/95 dark:bg-[#0B1914]/95 text-stone-700 dark:text-amber-300 hover:bg-stone-50 dark:hover:bg-[#10241D] flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                >
+                  <SlidersHorizontal className="w-4 h-4" />
+                </button>
               </div>
-              <p className="text-[11px] text-stone-500 dark:text-stone-400 tabular-nums truncate leading-tight">
-                ج {toArabicIndic(activeJuz)} · ص {toArabicIndic(currentPage)} / {toArabicIndic(totalPages)}
-              </p>
             </div>
-          </button>
 
-          {/* Clear Mobile-Friendly Actions */}
-          <div className="flex items-center gap-1 shrink-0">
-            <button
-              type="button"
-              onClick={() => setShowSearchModal(true)}
-              aria-label="البحث في القرآن الكريم"
-              title="البحث في القرآن الكريم"
-              className="h-10 px-2.5 rounded-2xl border border-emerald-700/25 dark:border-amber-400/35 bg-emerald-50/90 dark:bg-emerald-950/60 text-emerald-900 dark:text-amber-200 hover:bg-emerald-100/80 dark:hover:bg-emerald-900/60 flex items-center gap-1 transition-colors cursor-pointer shrink-0 text-xs font-bold"
-            >
-              <Search className="w-4 h-4 shrink-0" />
-              <span>بحث</span>
-            </button>
-
-            <button
-              type="button"
-              disabled={!canPlayActiveSurah}
-              onClick={() => {
-                if (isActiveSurahPlaying) {
-                  togglePlayPause();
-                } else {
-                  void playSurahAudio(selectedReciter, activeSurahNumber, activeSurahName);
-                }
-              }}
-              aria-label={isActiveSurahPlaying ? 'إيقاف تلاوة السورة' : `تشغيل ${activeSurahName}`}
-              title={
-                canPlayActiveSurah
-                  ? `${isActiveSurahPlaying ? 'إيقاف' : 'استماع'} بصوت ${selectedReciter.name}`
-                  : `السورة غير متوفرة بصوت ${selectedReciter.name}`
-              }
-              className={`w-10 h-10 rounded-2xl border flex items-center justify-center transition-all cursor-pointer shrink-0 disabled:opacity-45 ${
-                isActiveSurahPlaying
-                  ? 'border-amber-400/80 bg-gradient-to-b from-[#EBD082] to-[#C89E3B] text-[#05291E] shadow-sm'
-                  : 'border-stone-200/90 dark:border-emerald-900/60 bg-white/95 dark:bg-[#0B1914]/95 text-emerald-800 dark:text-amber-300 hover:bg-stone-50 dark:hover:bg-[#10241D]'
-              }`}
-            >
-              {isActiveSurahPlaying ? (
-                <Pause className="w-4 h-4 fill-current" />
-              ) : (
-                <Play className="w-4 h-4 fill-current" />
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setFihrisTab('bookmarks');
-                setShowFihris(true);
-              }}
-              aria-label="العلامات المرجعية"
-              title="العلامات المرجعية"
-              className="relative w-10 h-10 rounded-2xl border border-stone-200/90 dark:border-emerald-900/60 bg-white/95 dark:bg-[#0B1914]/95 text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-[#10241D] hidden sm:flex items-center justify-center transition-colors cursor-pointer shrink-0"
-            >
-              <Bookmark className="w-4 h-4" />
-              {bookmarks.length > 0 && (
-                <span className="absolute -top-1 -left-1 min-w-[18px] h-[18px] px-1 rounded-full bg-emerald-700 dark:bg-amber-400 text-white dark:text-emerald-950 text-[10px] font-bold flex items-center justify-center tabular-nums">
-                  {toArabicIndic(bookmarks.length)}
-                </span>
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setImmersiveMode(true)}
-              aria-label="إخفاء الأشرطة لتوسيع مساحة القراءة"
-              title="إخفاء الأشرطة للقراءة الغامرة"
-              className="w-10 h-10 rounded-2xl border border-stone-200/90 dark:border-emerald-900/60 bg-white/95 dark:bg-[#0B1914]/95 text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-[#10241D] flex items-center justify-center transition-colors cursor-pointer shrink-0"
-            >
-              <Eye className="w-4 h-4" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowSettingsSheet(true)}
-              aria-label="إعدادات القراءة والمظهر"
-              title="إعدادات القراءة والمظهر"
-              className="w-10 h-10 rounded-2xl border border-stone-200/90 dark:border-emerald-900/60 bg-white/95 dark:bg-[#0B1914]/95 text-stone-700 dark:text-amber-300 hover:bg-stone-50 dark:hover:bg-[#10241D] flex items-center justify-center transition-colors cursor-pointer shrink-0"
-            >
-              <SlidersHorizontal className="w-4 h-4" />
-            </button>
+            {/* Subtle Reading Progress Bar (shows completion across 604 pages) */}
+            <div className="px-0.5">
+              <div className="h-1 w-full rounded-full bg-stone-200/80 dark:bg-emerald-950 overflow-hidden">
+                <div
+                  className="h-full bg-gradient-to-l from-[#09644C] to-[#C89E3B] dark:from-[#EBD082] dark:to-[#09644C] transition-all duration-300"
+                  style={{ width: `${Math.min(100, Math.round((currentPage / totalPages) * 100))}%` }}
+                />
+              </div>
+            </div>
           </div>
         </div>
       )}
@@ -1439,23 +1497,13 @@ export const QuranMushafView: React.FC = () => {
           <button
             type="button"
             onClick={() => setImmersiveMode(false)}
-            className="inline-flex items-center gap-2 rounded-full border border-amber-400/50 bg-[#05291E]/90 text-amber-200 backdrop-blur-md px-4 py-2 text-xs font-semibold shadow-xl cursor-pointer active:scale-95 transition-transform whitespace-nowrap"
+            className="inline-flex items-center gap-2 rounded-full border border-amber-400/50 bg-[#05291E]/90 text-amber-200 backdrop-blur-md px-4 py-2 text-xs font-semibold shadow-xl cursor-pointer active:scale-95 transition-transform whitespace-nowrap max-w-[92vw]"
           >
             <EyeOff className="w-3.5 h-3.5 shrink-0" />
-            <span>إظهار الأدوات · ص {toArabicIndic(currentPage)}</span>
+            <span className="truncate">
+              {activeSurahName} · ص {toArabicIndic(currentPage)} · إظهار الأدوات
+            </span>
           </button>
-        </div>
-      )}
-
-      {/* Subtle Reading Progress Bar (shows completion across 604 pages) */}
-      {!immersiveMode && (
-        <div className="max-w-3xl mx-auto px-1">
-          <div className="h-1 w-full rounded-full bg-stone-200/80 dark:bg-emerald-950 overflow-hidden">
-            <div
-              className="h-full bg-gradient-to-l from-[#09644C] to-[#C89E3B] dark:from-[#EBD082] dark:to-[#09644C] transition-all duration-300"
-              style={{ width: `${Math.min(100, Math.round((currentPage / totalPages) * 100))}%` }}
-            />
-          </div>
         </div>
       )}
 
